@@ -175,7 +175,8 @@
     }
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
-    .view-only .edit-only { display: none !important; }
+    .view-only .edit-only,
+    .view-only .storage-bar { display: none !important; }
 
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { transition-duration: 0.01ms !important; }
@@ -188,7 +189,7 @@
       <div class="card intro">
         <div style="font-size:12px;letter-spacing:.12em;color:var(--muted)">02.01.2026 — И ДАЛЬШЕ</div>
         <h1>Наш год вместе</h1>
-        <p>Календарь наших дней, фото и тёплых историй. Разблокировка — по московскому времени (UTC+3).</p>
+        <p>Календарь наших дней, фото и тёплых историй.</p>
         <div class="counter">
           <div><strong id="c-days">0</strong><span>дней</span></div>
           <div><strong id="c-hours">00</strong><span>часов</span></div>
@@ -429,8 +430,11 @@
     }
 
     function applyViewOnly() {
-      document.getElementById('app').classList.toggle('view-only', state.viewOnly);
+      const app = document.getElementById('app');
+      const bar = document.getElementById('storage-bar');
+      app.classList.toggle('view-only', state.viewOnly);
       document.getElementById('toggle-view-btn').textContent = state.viewOnly ? 'Редактировать' : 'Просмотр';
+      if (bar) bar.style.display = state.viewOnly ? 'none' : 'flex';
       if (!state.viewOnly) {
         updateStorageStatus(false);
       }

@@ -183,7 +183,7 @@
   </style>
 </head>
 <body>
-  <div class="app" id="app">
+  <div class="app view-only" id="app">
     <section class="screen active" id="screen-intro">
       <div class="card intro">
         <div style="font-size:12px;letter-spacing:.12em;color:var(--muted)">02.01.2026 — И ДАЛЬШЕ</div>
@@ -204,7 +204,7 @@
         <div class="topbar">
           <button class="btn ghost" id="back-intro-btn">← Начало</button>
           <h2 id="month-title">Январь 2026</h2>
-          <button class="btn ghost" id="toggle-view-btn">Просмотр</button>
+          <button class="btn ghost" id="toggle-view-btn">Редактировать</button>
         </div>
 
         <div class="toolbar">
@@ -216,7 +216,7 @@
           <input type="file" id="import-file" accept="application/json" hidden />
         </div>
 
-        <div class="storage-bar" id="storage-bar">
+        <div class="storage-bar edit-only" id="storage-bar">
           <span id="storage-usage">Память: проверка…</span>
           <span id="storage-persist">Обычный режим</span>
         </div>
@@ -248,7 +248,7 @@
     const MIN_YM = { y: 2026, m: 0 };
     const MAX_YM = { y: 2030, m: 11 };
     const META_KEY = 'our_year_meta_v2';
-    const VIEW_ONLY_KEY = 'our_year_view_only_v1';
+    const VIEW_ONLY_KEY = 'our_year_view_only_v2';
     const DB_NAME = 'our_year_media_db';
     const DB_STORE = 'media';
     const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
@@ -260,7 +260,7 @@
       m: 0,
       meta: {},
       db: null,
-      viewOnly: false,
+      viewOnly: true,
       lockedModalKey: null,
       isAnimating: false,
       activeUrls: []
@@ -407,9 +407,11 @@
       try {
         const raw = localStorage.getItem(META_KEY);
         state.meta = raw ? JSON.parse(raw) : {};
-        state.viewOnly = localStorage.getItem(VIEW_ONLY_KEY) === '1';
+        const savedMode = localStorage.getItem(VIEW_ONLY_KEY);
+        state.viewOnly = savedMode === null ? true : savedMode === '1';
       } catch (_) {
         state.meta = {};
+        state.viewOnly = true;
       }
       applyViewOnly();
     }
@@ -429,6 +431,9 @@
     function applyViewOnly() {
       document.getElementById('app').classList.toggle('view-only', state.viewOnly);
       document.getElementById('toggle-view-btn').textContent = state.viewOnly ? 'Редактировать' : 'Просмотр';
+      if (!state.viewOnly) {
+        updateStorageStatus(false);
+      }
     }
 
     function pad2(n) { return String(n).padStart(2, '0'); }
@@ -775,7 +780,7 @@
       document.getElementById('open-calendar-btn').onclick = () => {
         document.getElementById('screen-intro').classList.remove('active');
         document.getElementById('screen-calendar').classList.add('active');
-        updateStorageStatus(false);
+        if (!state.viewOnly) updateStorageStatus(false);
       };
       document.getElementById('back-intro-btn').onclick = () => {
         document.getElementById('screen-calendar').classList.remove('active');

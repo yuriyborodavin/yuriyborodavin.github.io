@@ -1,1 +1,17 @@
-
+{
+  "name": "Наш год вместе",
+  "short_name": "Наш год",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6efe9",
+  "theme_color": "#c98b7c",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='44' fill='%23c98b7c'/%3E%3Cpath d='M96 150s-54-33-54-71c0-19 14-33 32-33 11 0 19 5 22 13 3-8 11-13 22-13 18 0 32 14 32 33 0 38-54 71-54 71z' fill='%23fff8f4'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

@@ -1050,5 +1050,169 @@
 
     document.addEventListener('DOMContentLoaded', init);
   </script>
+<script>
+(() => {
+  const API_BASE = window.API_BASE || 'https://our-year-api.yuriy-borodavin.workers.dev';
+  const IDB_NAME = 'our_year_media_db';
+  const IDB_STORE = 'media';
+
+  function openMediaDb() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          db.createObjectStore(IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function idbGetMedia(key) {
+    const db = await openMediaDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(key);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function idbPutMedia(key, blob) {
+    const db = await openMediaDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(blob, key);
+      tx.oncomplete = () => resolve();
+      req.onerror = () => reject(tx.error);
+    });
+  }
+
+  async function idbDeleteMedia(key) {
+    const db = await openMediaDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  function detectImageMime(bytes, fallbackMime = '') {
+    if (bytes && bytes.length >= 4) {
+      if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+      if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
+      if (
+        bytes.length >= 12 &&
+        bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+        bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+      ) {
+        return 'image/webp';
+      }
+    }
+    const clean = String(fallbackMime || '').split(';')[0].trim().toLowerCase();
+    return clean.startsWith('image/') ? clean : '';
+  }
+
+  async function fetchMediaBlobVpnSafe(mediaId) {
+    const url = `${API_BASE}/api/media/${encodeURIComponent(mediaId)}?t=${Date.now()}`;
+    const res = await fetch(url, {
+      method: 'GET',
+      cache: 'no-store',
+      mode: 'cors',
+      credentials: 'omit',
+    });
+
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.byteLength < 16) throw new Error('Truncated media');
+
+    const mime = detectImageMime(bytes, res.headers.get('Content-Type'));
+    if (!mime) throw new Error('Invalid image signature');
+
+    const blob = new Blob([bytes], { type: mime });
+    if (typeof createImageBitmap === 'function') {
+      try {
+        const bmp = await createImageBitmap(blob);
+        bmp.close();
+      } catch (_) {}
+    }
+    return blob;
+  }
+
+  async function loadPhotoForDay(dayKey) {
+    const mediaId = `${dayKey}:photo`;
+
+    try {
+      const cached = await idbGetMedia(mediaId);
+      if (cached && cached.size > 16) {
+        const head = new Uint8Array(await cached.slice(0, 12).arrayBuffer());
+        const mime = detectImageMime(head, cached.type);
+        if (mime) {
+          return cached.type === mime ? cached : new Blob([cached], { type: mime });
+        }
+      }
+    } catch (_) {}
+
+    let lastErr = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const blob = await fetchMediaBlobVpnSafe(mediaId);
+        await idbPutMedia(mediaId, blob).catch(() => {});
+        return blob;
+      } catch (err) {
+        lastErr = err;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    }
+    throw lastErr || new Error('Failed to load photo');
+  }
+
+  window.renderModalPhoto = async function renderModalPhoto(dayKey, imgEl, statusEl) {
+    if (!imgEl || !statusEl) return;
+    imgEl.removeAttribute('decoding');
+    imgEl.style.display = 'none';
+    statusEl.textContent = 'Загрузка фото...';
+
+    let objectUrl = null;
+    const cleanup = () => {
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+        objectUrl = null;
+      }
+    };
+
+    try {
+      const blob = await loadPhotoForDay(dayKey);
+      objectUrl = URL.createObjectURL(blob);
+
+      await new Promise((resolve, reject) => {
+        imgEl.onload = () => resolve();
+        imgEl.onerror = () => reject(new Error('blob decode failed'));
+        imgEl.src = objectUrl;
+      });
+
+      statusEl.textContent = '';
+      imgEl.style.display = 'block';
+    } catch (_) {
+      cleanup();
+      const directUrl = `${API_BASE}/api/media/${encodeURIComponent(`${dayKey}:photo`)}?direct=${Date.now()}`;
+      imgEl.onload = () => {
+        statusEl.textContent = '';
+        imgEl.style.display = 'block';
+      };
+      imgEl.onerror = async () => {
+        imgEl.style.display = 'none';
+        statusEl.textContent = 'Ошибка декодирования фото.';
+        await idbDeleteMedia(`${dayKey}:photo`).catch(() => {});
+      };
+      imgEl.src = directUrl;
+    }
+  };
+})();
+</script>
 </body>
 </html>

@@ -195,7 +195,7 @@
     .lock-timer { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 8px; }
 
     .field { width: 100%; margin-top: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid #e2d5cc; font: inherit; }
-    .preview-img { width: 100%; border-radius: 14px; margin-top: 10px; max-height: 280px; object-fit: cover; }
+    .preview-img { width: 100%; border-radius: 14px; margin-top: 10px; max-height: 320px; object-fit: cover; display: block; }
 
     .toast {
       position: fixed;
@@ -305,7 +305,6 @@
     const MAX_YM = { y: 2030, m: 11 };
     const META_KEY = 'our_year_meta_v2';
     const VIEW_ONLY_KEY = 'our_year_view_only_v2';
-    const ADMIN_TOKEN_KEY = 'our_year_admin_token_v1';
     const API_BASE = 'https://our-year-api.yuriy-borodavin.workers.dev';
     const MAX_D1_MEDIA_BYTES = 1_800_000;
     const DB_NAME = 'our_year_media_db';
@@ -331,29 +330,6 @@
       el.classList.add('show');
       clearTimeout(showToast._t);
       showToast._t = setTimeout(() => el.classList.remove('show'), 2600);
-    }
-
-    function getAdminToken() {
-      return localStorage.getItem(ADMIN_TOKEN_KEY) || '';
-    }
-
-    function ensureAdminToken(forcePrompt = false) {
-      let token = getAdminToken();
-      if (!token || forcePrompt) {
-        const entered = window.prompt('Введите ADMIN_TOKEN для редактирования дневника:');
-        if (entered && entered.trim()) {
-          token = entered.trim();
-          localStorage.setItem(ADMIN_TOKEN_KEY, token);
-        } else if (forcePrompt) {
-          return '';
-        }
-      }
-      return token;
-    }
-
-    function authHeaders(extra = {}) {
-      const token = getAdminToken();
-      return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
     }
 
     function formatBytes(bytes) {
@@ -446,45 +422,12 @@
       return url;
     }
 
-    function dataUrlToBlob(dataUrl) {
-      const [header, base64] = dataUrl.split(',');
-      const mime = (header.match(/data:([^;]+)/) || [])[1] || 'application/octet-stream';
-      const bin = atob(base64);
-      const len = bin.length;
-      const bytes = new Uint8Array(len);
-      for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
-      return new Blob([bytes], { type: mime });
-    }
-
-    async function migrateLegacyLocalStorage() {
-      try {
-        const legacyRaw = localStorage.getItem('our_year_entries_v1');
-        if (!legacyRaw) return;
-        const legacy = JSON.parse(legacyRaw);
-        const nowIso = new Date().toISOString();
-        for (const [key, item] of Object.entries(legacy || {})) {
-          const prev = state.meta[key] || { text: '', fav: false, hasPhoto: false, hasAudio: false, updatedAt: nowIso };
-          let hasPhoto = prev.hasPhoto;
-          let hasAudio = prev.hasAudio;
-          if (typeof item.photo === 'string' && item.photo.startsWith('data:')) {
-            await idbPut(`${key}:photo`, dataUrlToBlob(item.photo));
-            hasPhoto = true;
-          }
-          if (typeof item.audio === 'string' && item.audio.startsWith('data:')) {
-            await idbPut(`${key}:audio`, dataUrlToBlob(item.audio));
-            hasAudio = true;
-          }
-          state.meta[key] = {
-            text: item.text || prev.text || '',
-            fav: Boolean(item.fav ?? prev.fav),
-            hasPhoto,
-            hasAudio,
-            updatedAt: prev.updatedAt || nowIso
-          };
-        }
-        saveMeta();
-        localStorage.removeItem('our_year_entries_v1');
-      } catch (_) {}
+    function normalizeBlobMime(blob, kind) {
+      if (!blob || blob.size === 0) return null;
+      if (kind === 'photo' && (!blob.type || blob.type === 'application/octet-stream')) {
+        return new Blob([blob], { type: 'image/jpeg' });
+      }
+      return blob;
     }
 
     function loadMeta() {
@@ -545,33 +488,29 @@
     }
 
     async function pushDayState(key, entry) {
-      const token = ensureAdminToken();
-      if (!token) throw new Error('Не задан ADMIN_TOKEN');
       const res = await fetch(`${API_BASE}/api/state`, {
         method: 'PUT',
-        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ [key]: entry })
       });
-      if (res.status === 401) {
-        localStorage.removeItem(ADMIN_TOKEN_KEY);
-        throw new Error('Неверный ADMIN_TOKEN (401)');
-      }
       if (!res.ok) throw new Error(`Ошибка сохранения (${res.status})`);
     }
 
     async function getMediaWithSync(key, kind, expected) {
       const mediaId = `${key}:${kind}`;
-      const cached = await idbGet(mediaId);
+      const cached = normalizeBlobMime(await idbGet(mediaId), kind);
       if (cached) return cached;
-      if (!expected) return null;
+
       try {
-        const res = await fetch(`${API_BASE}/api/media/${encodeURIComponent(mediaId)}`);
+        const res = await fetch(`${API_BASE}/api/media/${encodeURIComponent(mediaId)}`, { cache: 'no-store' });
         if (!res.ok) return null;
-        const blob = await res.blob();
+        const rawBlob = await res.blob();
+        const blob = normalizeBlobMime(rawBlob, kind);
+        if (!blob) return null;
         await idbPut(mediaId, blob);
         return blob;
       } catch (_) {
-        return null;
+        return expected ? null : null;
       }
     }
 
@@ -580,29 +519,21 @@
         throw new Error(`Файл больше лимита D1 (${(blob.size / 1_000_000).toFixed(2)} МБ)`);
       }
       const mediaId = `${key}:${kind}`;
+      const normalized = normalizeBlobMime(blob, kind) || blob;
       const res = await fetch(`${API_BASE}/api/media/${encodeURIComponent(mediaId)}`, {
         method: 'PUT',
-        headers: authHeaders({ 'Content-Type': blob.type || 'application/octet-stream' }),
-        body: blob
+        headers: { 'Content-Type': normalized.type || 'application/octet-stream' },
+        body: normalized
       });
-      if (res.status === 401) {
-        localStorage.removeItem(ADMIN_TOKEN_KEY);
-        throw new Error('Неверный ADMIN_TOKEN (401)');
-      }
       if (!res.ok) throw new Error(`Ошибка загрузки ${kind} (${res.status})`);
-      await idbPut(mediaId, blob);
+      await idbPut(mediaId, normalized);
     }
 
     async function deleteMediaRemote(key, kind) {
       const mediaId = `${key}:${kind}`;
       const res = await fetch(`${API_BASE}/api/media/${encodeURIComponent(mediaId)}`, {
-        method: 'DELETE',
-        headers: authHeaders()
+        method: 'DELETE'
       });
-      if (res.status === 401) {
-        localStorage.removeItem(ADMIN_TOKEN_KEY);
-        throw new Error('Неверный ADMIN_TOKEN (401)');
-      }
       if (!res.ok && res.status !== 404) {
         throw new Error(`Ошибка удаления ${kind} (${res.status})`);
       }
@@ -811,7 +742,7 @@
           <h3 style="margin:0">${key}</h3>
           <button class="btn ghost" id="modal-close">✕</button>
         </div>
-        ${photoUrl ? `<img class="preview-img" src="${photoUrl}" alt="" decoding="async" />` : ''}
+        ${photoUrl ? `<img class="preview-img" id="modal-photo" src="${photoUrl}" alt="" decoding="async" />` : (item.hasPhoto ? '<p style="color:var(--muted);font-size:13px">Фото не загрузилось из хранилища.</p>' : '')}
         ${audioUrl ? `<audio controls preload="metadata" src="${audioUrl}" style="width:100%;margin-top:10px"></audio>` : ''}
         <p style="white-space:pre-wrap;line-height:1.5">${item.text ? escapeHtml(item.text) : '<span style="color:var(--muted)">Пока нет записи.</span>'}</p>
         <div class="toolbar">
@@ -819,6 +750,18 @@
           <button class="btn primary edit-only" id="edit-day">Изменить</button>
         </div>
       `);
+
+      const imgEl = document.getElementById('modal-photo');
+      if (imgEl) {
+        imgEl.onerror = async () => {
+          await idbDelete(`${key}:photo`);
+          imgEl.replaceWith(Object.assign(document.createElement('p'), {
+            textContent: 'Ошибка декодирования фото.',
+            style: 'color:var(--muted);font-size:13px'
+          }));
+        };
+      }
+
       document.getElementById('modal-close').onclick = closeModal;
       document.getElementById('fav-toggle').onclick = async () => {
         const next = { ...item, fav: !item.fav, updatedAt: new Date().toISOString() };
@@ -861,10 +804,6 @@
     }
 
     function openEditorModal(presetKey = '') {
-      if (!ensureAdminToken()) {
-        showToast('Нужен ADMIN_TOKEN для редактирования');
-        return;
-      }
       const current = state.meta[presetKey] || { text: '', fav: false, hasPhoto: false, hasAudio: false, updatedAt: '' };
       let draftPhotoBlob = null;
       let draftAudioBlob = null;
@@ -884,6 +823,7 @@
           ${current.hasPhoto ? '<button class="btn ghost" id="clr-photo">Убрать фото</button>' : ''}
           ${current.hasAudio ? '<button class="btn ghost" id="clr-audio">Убрать аудио</button>' : ''}
         </div>
+        <div id="ed-preview"></div>
         <div class="toolbar" style="margin-top:14px">
           <button class="btn primary" id="ed-save">Сохранить</button>
         </div>
@@ -897,6 +837,8 @@
           draftPhotoBlob = await compressPhotoToBlob(f);
           clearPhoto = false;
           const kb = Math.round(draftPhotoBlob.size / 1024);
+          const url = URL.createObjectURL(draftPhotoBlob);
+          document.getElementById('ed-preview').innerHTML = `<img class="preview-img" src="${url}" alt="" />`;
           if (draftPhotoBlob.size > MAX_D1_MEDIA_BYTES) {
             showToast(`Фото больше лимита D1 (${kb} КБ)`);
           } else if (draftPhotoBlob.size > WARN_PHOTO_BYTES) {
@@ -916,7 +858,12 @@
         showToast('Аудио готово');
       };
       const clrPhotoBtn = document.getElementById('clr-photo');
-      if (clrPhotoBtn) clrPhotoBtn.onclick = () => { clearPhoto = true; draftPhotoBlob = null; showToast('Фото будет удалено'); };
+      if (clrPhotoBtn) clrPhotoBtn.onclick = () => {
+        clearPhoto = true;
+        draftPhotoBlob = null;
+        document.getElementById('ed-preview').innerHTML = '';
+        showToast('Фото будет удалено');
+      };
       const clrAudioBtn = document.getElementById('clr-audio');
       if (clrAudioBtn) clrAudioBtn.onclick = () => { clearAudio = true; draftAudioBlob = null; showToast('Аудио будет удалено'); };
 
@@ -975,7 +922,6 @@
 
       try {
         state.db = await openMediaDb();
-        await migrateLegacyLocalStorage();
         renderCalendar();
       } catch (_) {}
 
@@ -1015,15 +961,7 @@
         document.getElementById('screen-intro').classList.add('active');
       };
       document.getElementById('toggle-view-btn').onclick = () => {
-        if (state.viewOnly) {
-          if (!ensureAdminToken()) {
-            showToast('Редактирование доступно только с ADMIN_TOKEN');
-            return;
-          }
-          state.viewOnly = false;
-        } else {
-          state.viewOnly = true;
-        }
+        state.viewOnly = !state.viewOnly;
         try { localStorage.setItem(VIEW_ONLY_KEY, state.viewOnly ? '1' : '0'); } catch (_) {}
         applyViewOnly();
       };

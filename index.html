@@ -1,273 +1,1082 @@
-const API_BASE = 'https://our-year-api.yuriy-borodavin.workers.dev';
-const ADMIN_TOKEN_KEY = 'our_year_admin_token_v1';
-const LOCAL_META_KEY = 'our_year_meta_v1';
-const MAX_D1_MEDIA_BYTES = 1_750_000;
-
-function getAdminToken() {
-  return localStorage.getItem(ADMIN_TOKEN_KEY) || '';
-}
-
-function ensureAdminToken(forcePrompt = false) {
-  let token = getAdminToken();
-  if (!token || forcePrompt) {
-    const entered = window.prompt('Введите ADMIN_TOKEN для редактирования дневника:');
-    if (entered && entered.trim()) {
-      token = entered.trim();
-      localStorage.setItem(ADMIN_TOKEN_KEY, token);
-    } else if (forcePrompt) {
-      return '';
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#c98b7c" />
+  <title>Наш год вместе</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <style>
+    :root {
+      --bg: #f6efe9;
+      --surface: #fffaf6;
+      --ink: #2f2421;
+      --muted: #7c6b64;
+      --accent: #c98b7c;
+      --rose-bg: #fce8e8;
+      --rose-border: #e7b5b8;
+      --radius: 24px;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
     }
-  }
-  return token;
-}
 
-function authHeaders(extra = {}) {
-  const token = getAdminToken();
-  return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
-}
+    *, *::before, *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
-function saveLocalMeta(meta) {
-  try {
-    localStorage.setItem(LOCAL_META_KEY, JSON.stringify(meta || {}));
-  } catch (_) {}
-}
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      min-height: 100dvh;
+      overflow-x: hidden;
+    }
 
-function loadLocalMeta() {
-  try {
-    const raw = localStorage.getItem(LOCAL_META_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch (_) {
-    return {};
-  }
-}
+    .app { max-width: 520px; margin: 0 auto; padding: 16px; min-height: 100dvh; }
 
-// Минимальный хелпер IndexedDB для Blob-медиа (если ещё не написан)
-function openMediaDB() {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open('our_year_media_db', 1);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains('blobs')) {
-        db.createObjectStore('blobs');
-      }
+    .screen {
+      display: none;
+      opacity: 0;
+      transform: translateY(10px);
+      transition: opacity 0.35s var(--ease), transform 0.35s var(--ease);
+    }
+    .screen.active { display: block; opacity: 1; transform: translateY(0); }
+
+    .card {
+      background: var(--surface);
+      border-radius: var(--radius);
+      padding: 20px;
+      box-shadow: 0 12px 32px rgba(47, 36, 33, 0.06);
+      overflow: hidden;
+      contain: paint;
+    }
+
+    .intro { text-align: center; padding: 36px 24px; }
+    .intro h1 { margin: 8px 0; font-size: 32px; font-weight: 600; }
+    .intro p { color: var(--muted); line-height: 1.5; margin: 0 0 24px; }
+
+    .counter {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      background: #f3eae3;
+      padding: 16px 12px;
+      border-radius: 18px;
+      margin-bottom: 24px;
+    }
+    .counter strong { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
+    .counter span { font-size: 12px; color: var(--muted); }
+
+    .btn {
+      border: 0;
+      border-radius: 999px;
+      padding: 10px 16px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      background: #efe5de;
+      color: var(--ink);
+      white-space: nowrap;
+      transition: transform 0.2s var(--ease), opacity 0.2s var(--ease);
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.4; cursor: default; transform: none; }
+    .btn.primary { background: var(--accent); color: #fff; }
+    .btn.ghost { background: transparent; border: 1px solid #e3d6cd; }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .month-nav {
+      display: grid;
+      grid-template-columns: 44px 1fr 44px;
+      align-items: center;
+      gap: 8px;
+      background: #f6efe9;
+      padding: 6px;
+      border-radius: 18px;
+      margin-bottom: 12px;
+    }
+    .month-nav h2 {
+      margin: 0;
+      text-align: center;
+      font-size: clamp(18px, 4.8vw, 22px);
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .nav-arrow {
+      width: 44px;
+      height: 40px;
+      padding: 0;
+      border-radius: 14px;
+      font-size: 22px;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+    .toolbar-primary .btn { flex: 1 1 0; }
+
+    .storage-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      background: #f4ece5;
+      padding: 8px 12px;
+      border-radius: 12px;
+      margin-bottom: 12px;
+    }
+
+    .calendar-stage { position: relative; overflow: hidden; border-radius: 18px; touch-action: pan-y; }
+    .weekdays, .days-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+    .weekdays { margin-bottom: 8px; text-align: center; font-size: 12px; color: var(--muted); }
+    .days-grid { will-change: transform, opacity; transition: transform 0.28s var(--ease), opacity 0.28s var(--ease); }
+
+    .day {
+      aspect-ratio: 1;
+      border-radius: 14px;
+      background: #f8f2ed;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      font-size: 14px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .day.empty { background: transparent; cursor: default; }
+    .day.anniversary { border: 1.5px solid var(--accent); background: #fdf3ef; }
+    .day.locked { color: #a5968f; background: #f3ece7; }
+    .day .marks { font-size: 10px; line-height: 1; }
+
+    .legend { display: flex; justify-content: center; flex-wrap: wrap; gap: 14px; margin-top: 14px; font-size: 12px; color: var(--muted); }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(31, 22, 19, 0.45);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      width: 100%;
+      max-width: 440px;
+      background: var(--surface);
+      border-radius: 24px;
+      padding: 20px;
+      max-height: 88dvh;
+      overflow: auto;
+    }
+
+    .lock-box {
+      background: var(--rose-bg);
+      border: 1.5px solid var(--rose-border);
+      border-radius: 20px;
+      padding: 24px 18px;
+      text-align: center;
+    }
+    .lock-timer { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 8px; }
+
+    .field { width: 100%; margin-top: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid #e2d5cc; font: inherit; }
+    .preview-img { width: 100%; border-radius: 14px; margin-top: 10px; max-height: 280px; object-fit: cover; }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 20px;
+      transform: translateX(-50%) translateY(20px);
+      background: #2f2421;
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s var(--ease), transform 0.25s var(--ease);
+      z-index: 100;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    .view-only .edit-only,
+    .view-only .storage-bar { display: none !important; }
+
+    @media (max-width: 420px) {
+      .app { padding: 10px; }
+      .card { padding: 14px; border-radius: 20px; }
+      .btn { padding: 9px 12px; font-size: 13px; }
+      .days-grid, .weekdays { gap: 4px; }
+      .day { border-radius: 11px; font-size: 13px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition-duration: 0.01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app view-only" id="app">
+    <section class="screen active" id="screen-intro">
+      <div class="card intro">
+        <div style="font-size:12px;letter-spacing:.12em;color:var(--muted)">02.01.2026 — И ДАЛЬШЕ</div>
+        <h1>Наш год вместе</h1>
+        <p>Календарь наших дней, фото и тёплых историй.</p>
+        <div class="counter">
+          <div><strong id="c-days">0</strong><span>дней</span></div>
+          <div><strong id="c-hours">00</strong><span>часов</span></div>
+          <div><strong id="c-mins">00</strong><span>минут</span></div>
+          <div><strong id="c-secs">00</strong><span>секунд</span></div>
+        </div>
+        <button class="btn primary" id="open-calendar-btn">Открыть календарь →</button>
+      </div>
+    </section>
+
+    <section class="screen" id="screen-calendar">
+      <div class="card">
+        <div class="topbar">
+          <button class="btn ghost" id="back-intro-btn">← Начало</button>
+          <button class="btn ghost" id="toggle-view-btn">Редактировать</button>
+        </div>
+
+        <div class="month-nav">
+          <button class="btn nav-arrow" id="prev-month-btn" type="button" aria-label="Предыдущий месяц">‹</button>
+          <h2 id="month-title">Январь 2026</h2>
+          <button class="btn nav-arrow" id="next-month-btn" type="button" aria-label="Следующий месяц">›</button>
+        </div>
+
+        <div class="toolbar toolbar-primary">
+          <button class="btn" id="random-btn" type="button">Случайный день</button>
+          <button class="btn" id="favorites-btn" type="button">Избранное (<span id="fav-count">0</span>)</button>
+        </div>
+
+        <div class="toolbar edit-only">
+          <button class="btn primary" id="add-btn" type="button">+ Добавить</button>
+          <button class="btn ghost" id="export-btn" type="button">Экспорт JSON</button>
+          <button class="btn ghost" id="import-btn" type="button">Импорт</button>
+          <input type="file" id="import-file" accept="application/json" hidden />
+        </div>
+
+        <div class="storage-bar edit-only" id="storage-bar">
+          <span id="storage-usage">Память: проверка…</span>
+          <span id="storage-persist">Синхронизация: D1</span>
+        </div>
+
+        <div class="calendar-stage" id="calendar-stage">
+          <div class="weekdays">
+            <div>ПН</div><div>ВТ</div><div>СР</div><div>ЧТ</div><div>ПТ</div><div>СБ</div><div>ВС</div>
+          </div>
+          <div class="days-grid" id="days-grid"></div>
+        </div>
+
+        <div class="legend">
+          <span>• Фото</span>
+          <span>— Аудио</span>
+          <span>♥ 2 января</span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="modal-backdrop" id="modal-backdrop" aria-hidden="true">
+    <div class="modal" id="modal-content"></div>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const START_MSK_MS = Date.parse('2026-01-02T00:00:00+03:00');
+    const LOCK_AFTER_KEY = '2027-01-02';
+    const MIN_YM = { y: 2026, m: 0 };
+    const MAX_YM = { y: 2030, m: 11 };
+    const META_KEY = 'our_year_meta_v2';
+    const VIEW_ONLY_KEY = 'our_year_view_only_v2';
+    const ADMIN_TOKEN_KEY = 'our_year_admin_token_v1';
+    const API_BASE = 'https://our-year-api.yuriy-borodavin.workers.dev';
+    const MAX_D1_MEDIA_BYTES = 1_800_000;
+    const DB_NAME = 'our_year_media_db';
+    const DB_STORE = 'media';
+    const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
+    const WARN_PHOTO_BYTES = 600 * 1024;
+    const MONTHS_RU = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+
+    const state = {
+      y: 2026,
+      m: 0,
+      meta: {},
+      db: null,
+      viewOnly: true,
+      lockedModalKey: null,
+      isAnimating: false,
+      activeUrls: []
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
 
-async function idbGetMedia(key) {
-  const db = await openMediaDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction('blobs', 'readonly');
-    const req = tx.objectStore('blobs').get(key);
-    req.onsuccess = () => resolve(req.result || null);
-    req.onerror = () => reject(req.error);
-  });
-}
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.remove('show'), 2600);
+    }
 
-async function idbPutMedia(key, blob) {
-  const db = await openMediaDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction('blobs', 'readwrite');
-    tx.objectStore('blobs').put(blob, key);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(reqError(tx));
-  });
-}
+    function getAdminToken() {
+      return localStorage.getItem(ADMIN_TOKEN_KEY) || '';
+    }
 
-async function idbDeleteMedia(key) {
-  const db = await openMediaDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction('blobs', 'readwrite');
-    tx.objectStore('blobs').delete(key);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-}
+    function ensureAdminToken(forcePrompt = false) {
+      let token = getAdminToken();
+      if (!token || forcePrompt) {
+        const entered = window.prompt('Введите ADMIN_TOKEN для редактирования дневника:');
+        if (entered && entered.trim()) {
+          token = entered.trim();
+          localStorage.setItem(ADMIN_TOKEN_KEY, token);
+        } else if (forcePrompt) {
+          return '';
+        }
+      }
+      return token;
+    }
 
-function reqError(tx) {
-  return tx.error || new Error('IndexedDB error');
-}
+    function authHeaders(extra = {}) {
+      const token = getAdminToken();
+      return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
+    }
 
-function mergeMeta(localMeta, remoteMeta) {
-  const merged = { ...(localMeta || {}) };
-  for (const [dateKey, remoteItem] of Object.entries(remoteMeta || {})) {
-    const localItem = merged[dateKey];
-    const rTime = Date.parse(remoteItem?.updatedAt || 0) || 0;
-    const lTime = Date.parse(localItem?.updatedAt || 0) || 0;
-    if (!localItem || rTime >= lTime) {
-      merged[dateKey] = {
-        text: remoteItem.text || '',
-        fav: Boolean(remoteItem.fav),
-        hasPhoto: Boolean(remoteItem.hasPhoto),
-        hasAudio: Boolean(remoteItem.hasAudio),
-        updatedAt: remoteItem.updatedAt || new Date().toISOString(),
+    function formatBytes(bytes) {
+      if (!Number.isFinite(bytes) || bytes < 0) return '—';
+      if (bytes >= 1024 * 1024 * 1024) return (bytes / (1024 * 1024 * 1024)).toFixed(2) + ' ГБ';
+      if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' МБ';
+      return Math.round(bytes / 1024) + ' КБ';
+    }
+
+    async function updateStorageStatus(requestPersist = false) {
+      const usageEl = document.getElementById('storage-usage');
+      const persistEl = document.getElementById('storage-persist');
+      if (!navigator.storage || !usageEl || !persistEl) return;
+
+      try {
+        if (requestPersist && navigator.storage.persist) {
+          const already = navigator.storage.persisted ? await navigator.storage.persisted() : false;
+          const granted = already || await navigator.storage.persist();
+          persistEl.textContent = granted ? 'D1 + защита' : 'D1 активна';
+        } else if (navigator.storage.persisted) {
+          const persisted = await navigator.storage.persisted();
+          persistEl.textContent = persisted ? 'D1 + защита' : 'D1 активна';
+        }
+
+        if (navigator.storage.estimate) {
+          const { usage = 0, quota = 0 } = await navigator.storage.estimate();
+          usageEl.textContent = `Кэш: ${formatBytes(usage)} из ${formatBytes(quota)}`;
+        } else {
+          usageEl.textContent = 'Кэш: недоступно';
+        }
+      } catch (_) {
+        usageEl.textContent = 'Кэш: не удалось оценить';
+      }
+    }
+
+    function openMediaDb() {
+      return new Promise((resolve, reject) => {
+        if (!('indexedDB' in window)) return resolve(null);
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(DB_STORE)) {
+            db.createObjectStore(DB_STORE);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function idbPut(id, blob) {
+      if (!state.db || !blob) return Promise.resolve();
+      return new Promise((resolve, reject) => {
+        const tx = state.db.transaction(DB_STORE, 'readwrite');
+        tx.objectStore(DB_STORE).put(blob, id);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    function idbGet(id) {
+      if (!state.db || !id) return Promise.resolve(null);
+      return new Promise((resolve, reject) => {
+        const tx = state.db.transaction(DB_STORE, 'readonly');
+        const req = tx.objectStore(DB_STORE).get(id);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function idbDelete(id) {
+      if (!state.db || !id) return Promise.resolve();
+      return new Promise((resolve) => {
+        const tx = state.db.transaction(DB_STORE, 'readwrite');
+        tx.objectStore(DB_STORE).delete(id);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    }
+
+    function revokeActiveUrls() {
+      while (state.activeUrls.length) {
+        URL.revokeObjectURL(state.activeUrls.pop());
+      }
+    }
+
+    function trackUrl(blob) {
+      const url = URL.createObjectURL(blob);
+      state.activeUrls.push(url);
+      return url;
+    }
+
+    function dataUrlToBlob(dataUrl) {
+      const [header, base64] = dataUrl.split(',');
+      const mime = (header.match(/data:([^;]+)/) || [])[1] || 'application/octet-stream';
+      const bin = atob(base64);
+      const len = bin.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+      return new Blob([bytes], { type: mime });
+    }
+
+    async function migrateLegacyLocalStorage() {
+      try {
+        const legacyRaw = localStorage.getItem('our_year_entries_v1');
+        if (!legacyRaw) return;
+        const legacy = JSON.parse(legacyRaw);
+        const nowIso = new Date().toISOString();
+        for (const [key, item] of Object.entries(legacy || {})) {
+          const prev = state.meta[key] || { text: '', fav: false, hasPhoto: false, hasAudio: false, updatedAt: nowIso };
+          let hasPhoto = prev.hasPhoto;
+          let hasAudio = prev.hasAudio;
+          if (typeof item.photo === 'string' && item.photo.startsWith('data:')) {
+            await idbPut(`${key}:photo`, dataUrlToBlob(item.photo));
+            hasPhoto = true;
+          }
+          if (typeof item.audio === 'string' && item.audio.startsWith('data:')) {
+            await idbPut(`${key}:audio`, dataUrlToBlob(item.audio));
+            hasAudio = true;
+          }
+          state.meta[key] = {
+            text: item.text || prev.text || '',
+            fav: Boolean(item.fav ?? prev.fav),
+            hasPhoto,
+            hasAudio,
+            updatedAt: prev.updatedAt || nowIso
+          };
+        }
+        saveMeta();
+        localStorage.removeItem('our_year_entries_v1');
+      } catch (_) {}
+    }
+
+    function loadMeta() {
+      try {
+        const raw = localStorage.getItem(META_KEY);
+        state.meta = raw ? JSON.parse(raw) : {};
+        const savedMode = localStorage.getItem(VIEW_ONLY_KEY);
+        state.viewOnly = savedMode === null ? true : savedMode === '1';
+      } catch (_) {
+        state.meta = {};
+        state.viewOnly = true;
+      }
+      applyViewOnly();
+    }
+
+    function saveMeta() {
+      try {
+        localStorage.setItem(META_KEY, JSON.stringify(state.meta));
+        return true;
+      } catch (err) {
+        if (err && err.name === 'QuotaExceededError') {
+          showToast('Не хватает места для метаданных. Сделайте экспорт JSON.');
+        }
+        return false;
+      }
+    }
+
+    function mergeMeta(localMeta, remoteMeta) {
+      const merged = { ...(localMeta || {}) };
+      for (const [key, remoteItem] of Object.entries(remoteMeta || {})) {
+        const localItem = merged[key];
+        const rTime = Date.parse(remoteItem?.updatedAt || 0) || 0;
+        const lTime = Date.parse(localItem?.updatedAt || 0) || 0;
+        if (!localItem || rTime >= lTime) {
+          merged[key] = {
+            text: remoteItem.text || '',
+            fav: Boolean(remoteItem.fav),
+            hasPhoto: Boolean(remoteItem.hasPhoto),
+            hasAudio: Boolean(remoteItem.hasAudio),
+            updatedAt: remoteItem.updatedAt || new Date().toISOString()
+          };
+        }
+      }
+      return merged;
+    }
+
+    async function pullRemoteState() {
+      try {
+        const res = await fetch(`${API_BASE}/api/state`, { cache: 'no-store' });
+        if (!res.ok) return false;
+        const remoteMeta = await res.json();
+        state.meta = mergeMeta(state.meta, remoteMeta);
+        saveMeta();
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    async function pushDayState(key, entry) {
+      const token = ensureAdminToken();
+      if (!token) throw new Error('Не задан ADMIN_TOKEN');
+      const res = await fetch(`${API_BASE}/api/state`, {
+        method: 'PUT',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ [key]: entry })
+      });
+      if (res.status === 401) {
+        localStorage.removeItem(ADMIN_TOKEN_KEY);
+        throw new Error('Неверный ADMIN_TOKEN (401)');
+      }
+      if (!res.ok) throw new Error(`Ошибка сохранения (${res.status})`);
+    }
+
+    async function getMediaWithSync(key, kind, expected) {
+      const mediaId = `${key}:${kind}`;
+      const cached = await idbGet(mediaId);
+      if (cached) return cached;
+      if (!expected) return null;
+      try {
+        const res = await fetch(`${API_BASE}/api/media/${encodeURIComponent(mediaId)}`);
+        if (!res.ok) return null;
+        const blob = await res.blob();
+        await idbPut(mediaId, blob);
+        return blob;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    async function uploadMediaRemote(key, kind, blob) {
+      if (blob.size > MAX_D1_MEDIA_BYTES) {
+        throw new Error(`Файл больше лимита D1 (${(blob.size / 1_000_000).toFixed(2)} МБ)`);
+      }
+      const mediaId = `${key}:${kind}`;
+      const res = await fetch(`${API_BASE}/api/media/${encodeURIComponent(mediaId)}`, {
+        method: 'PUT',
+        headers: authHeaders({ 'Content-Type': blob.type || 'application/octet-stream' }),
+        body: blob
+      });
+      if (res.status === 401) {
+        localStorage.removeItem(ADMIN_TOKEN_KEY);
+        throw new Error('Неверный ADMIN_TOKEN (401)');
+      }
+      if (!res.ok) throw new Error(`Ошибка загрузки ${kind} (${res.status})`);
+      await idbPut(mediaId, blob);
+    }
+
+    async function deleteMediaRemote(key, kind) {
+      const mediaId = `${key}:${kind}`;
+      const res = await fetch(`${API_BASE}/api/media/${encodeURIComponent(mediaId)}`, {
+        method: 'DELETE',
+        headers: authHeaders()
+      });
+      if (res.status === 401) {
+        localStorage.removeItem(ADMIN_TOKEN_KEY);
+        throw new Error('Неверный ADMIN_TOKEN (401)');
+      }
+      if (!res.ok && res.status !== 404) {
+        throw new Error(`Ошибка удаления ${kind} (${res.status})`);
+      }
+      await idbDelete(mediaId);
+    }
+
+    function applyViewOnly() {
+      const app = document.getElementById('app');
+      const bar = document.getElementById('storage-bar');
+      app.classList.toggle('view-only', state.viewOnly);
+      document.getElementById('toggle-view-btn').textContent = state.viewOnly ? 'Редактировать' : 'Просмотр';
+      if (bar) bar.style.display = state.viewOnly ? 'none' : 'flex';
+      if (!state.viewOnly) updateStorageStatus(false);
+    }
+
+    function pad2(n) { return String(n).padStart(2, '0'); }
+    function dateKey(y, m, d) { return `${y}-${pad2(m + 1)}-${pad2(d)}`; }
+
+    function nowMskParts() {
+      const msk = new Date(Date.now() + 3 * 3600 * 1000);
+      return { key: `${msk.getUTCFullYear()}-${pad2(msk.getUTCMonth() + 1)}-${pad2(msk.getUTCDate())}` };
+    }
+
+    function isLockedKey(key) {
+      return key > LOCK_AFTER_KEY && key > nowMskParts().key;
+    }
+
+    function tickTimer() {
+      try {
+        const diff = Math.max(0, Date.now() - START_MSK_MS);
+        const s = Math.floor(diff / 1000);
+        document.getElementById('c-days').textContent = String(Math.floor(s / 86400));
+        document.getElementById('c-hours').textContent = pad2(Math.floor((s % 86400) / 3600));
+        document.getElementById('c-mins').textContent = pad2(Math.floor((s % 3600) / 60));
+        document.getElementById('c-secs').textContent = pad2(s % 60);
+
+        const lockEl = document.getElementById('lock-countdown');
+        if (lockEl && state.lockedModalKey) {
+          const targetMs = Date.parse(`${state.lockedModalKey}T00:00:00+03:00`);
+          const left = Math.max(0, Math.floor((targetMs - Date.now()) / 1000));
+          lockEl.textContent = `${Math.floor(left / 86400)}д ${pad2(Math.floor((left % 86400) / 3600))}:${pad2(Math.floor((left % 3600) / 60))}:${pad2(left % 60)}`;
+        }
+      } catch (_) {}
+    }
+
+    function updateFavCount() {
+      const count = Object.values(state.meta).filter((e) => e && e.fav).length;
+      document.getElementById('fav-count').textContent = String(count);
+    }
+
+    function syncMonthArrows() {
+      const index = state.y * 12 + state.m;
+      document.getElementById('prev-month-btn').disabled = index <= MIN_YM.y * 12 + MIN_YM.m;
+      document.getElementById('next-month-btn').disabled = index >= MAX_YM.y * 12 + MAX_YM.m;
+    }
+
+    function renderCalendar() {
+      const grid = document.getElementById('days-grid');
+      document.getElementById('month-title').textContent = `${MONTHS_RU[state.m]} ${state.y}`;
+      syncMonthArrows();
+      const firstDay = new Date(Date.UTC(state.y, state.m, 1)).getUTCDay();
+      const offset = (firstDay + 6) % 7;
+      const daysInMonth = new Date(Date.UTC(state.y, state.m + 1, 0)).getUTCDate();
+
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < offset; i++) {
+        const empty = document.createElement('div');
+        empty.className = 'day empty';
+        frag.appendChild(empty);
+      }
+
+      for (let d = 1; d <= daysInMonth; d++) {
+        const key = dateKey(state.y, state.m, d);
+        const item = state.meta[key] || {};
+        const locked = isLockedKey(key);
+        const isAnniv = state.m === 0 && d === 2 && state.y >= 2027 && state.y <= 2030;
+
+        const cell = document.createElement('div');
+        cell.className = 'day' + (locked ? ' locked' : '') + (isAnniv ? ' anniversary' : '');
+        const marks = [];
+        if (locked) marks.push('🔒');
+        if (item.hasPhoto) marks.push('•');
+        if (item.hasAudio) marks.push('—');
+        if (isAnniv) marks.push('♥');
+
+        cell.innerHTML = `<span>${d}</span><span class="marks">${marks.join(' ')}</span>`;
+        cell.addEventListener('click', () => openDayModal(key));
+        frag.appendChild(cell);
+      }
+
+      grid.replaceChildren(frag);
+      updateFavCount();
+    }
+
+    function stepMonth(delta) {
+      if (state.isAnimating) return;
+      const nextIndex = state.y * 12 + state.m + delta;
+      if (nextIndex < MIN_YM.y * 12 + MIN_YM.m || nextIndex > MAX_YM.y * 12 + MAX_YM.m) return;
+
+      state.isAnimating = true;
+      const grid = document.getElementById('days-grid');
+      grid.style.transform = `translateX(${-delta * 36}px)`;
+      grid.style.opacity = '0';
+
+      setTimeout(() => {
+        state.y = Math.floor(nextIndex / 12);
+        state.m = nextIndex % 12;
+        renderCalendar();
+        grid.style.transition = 'none';
+        grid.style.transform = `translateX(${delta * 36}px)`;
+        requestAnimationFrame(() => {
+          grid.style.transition = 'transform 0.28s var(--ease), opacity 0.28s var(--ease)';
+          grid.style.transform = 'translateX(0)';
+          grid.style.opacity = '1';
+          setTimeout(() => { state.isAnimating = false; }, 290);
+        });
+      }, 160);
+    }
+
+    function setupSwipe() {
+      const stage = document.getElementById('calendar-stage');
+      const grid = document.getElementById('days-grid');
+      let startX = 0, startY = 0, dx = 0, rafId = null, tracking = false;
+
+      stage.addEventListener('touchstart', (e) => {
+        if (state.isAnimating || e.touches.length !== 1) return;
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+        dx = 0;
+        tracking = true;
+        grid.style.transition = 'none';
+      }, { passive: true });
+
+      stage.addEventListener('touchmove', (e) => {
+        if (!tracking) return;
+        const diffX = e.touches[0].clientX - startX;
+        const diffY = e.touches[0].clientY - startY;
+        if (Math.abs(diffY) > Math.abs(diffX) && Math.abs(dx) < 8) return;
+        dx = Math.max(-70, Math.min(70, diffX * 0.55));
+        if (!rafId) {
+          rafId = requestAnimationFrame(() => {
+            grid.style.transform = `translateX(${dx}px)`;
+            rafId = null;
+          });
+        }
+      }, { passive: true });
+
+      stage.addEventListener('touchend', () => {
+        if (!tracking) return;
+        tracking = false;
+        grid.style.transition = 'transform 0.28s var(--ease), opacity 0.28s var(--ease)';
+        grid.style.transform = 'translateX(0)';
+        if (dx <= -30) stepMonth(1);
+        else if (dx >= 30) stepMonth(-1);
+      });
+    }
+
+    function closeModal() {
+      revokeActiveUrls();
+      state.lockedModalKey = null;
+      const backdrop = document.getElementById('modal-backdrop');
+      backdrop.classList.remove('open');
+      backdrop.setAttribute('aria-hidden', 'true');
+    }
+
+    function openModalHtml(html) {
+      revokeActiveUrls();
+      const backdrop = document.getElementById('modal-backdrop');
+      document.getElementById('modal-content').innerHTML = html;
+      backdrop.classList.add('open');
+      backdrop.setAttribute('aria-hidden', 'false');
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    async function openDayModal(key) {
+      state.lockedModalKey = null;
+      if (isLockedKey(key)) {
+        state.lockedModalKey = key;
+        openModalHtml(`
+          <div class="lock-box">
+            <div style="font-size:28px">🔒</div>
+            <h3 style="margin:8px 0 4px">${key}</h3>
+            <div style="font-size:13px;color:var(--muted)">Откроется в 00:00 по МСК</div>
+            <div class="lock-timer" id="lock-countdown">--:--:--</div>
+          </div>
+          <div style="margin-top:14px;text-align:center"><button class="btn" id="modal-close">Закрыть</button></div>
+        `);
+        tickTimer();
+        document.getElementById('modal-close').onclick = closeModal;
+        return;
+      }
+
+      const item = state.meta[key] || { text: '', fav: false, hasPhoto: false, hasAudio: false, updatedAt: '' };
+      const [photoBlob, audioBlob] = await Promise.all([
+        getMediaWithSync(key, 'photo', item.hasPhoto),
+        getMediaWithSync(key, 'audio', item.hasAudio)
+      ]);
+      const photoUrl = photoBlob ? trackUrl(photoBlob) : '';
+      const audioUrl = audioBlob ? trackUrl(audioBlob) : '';
+
+      openModalHtml(`
+        <div class="topbar">
+          <h3 style="margin:0">${key}</h3>
+          <button class="btn ghost" id="modal-close">✕</button>
+        </div>
+        ${photoUrl ? `<img class="preview-img" src="${photoUrl}" alt="" decoding="async" />` : ''}
+        ${audioUrl ? `<audio controls preload="metadata" src="${audioUrl}" style="width:100%;margin-top:10px"></audio>` : ''}
+        <p style="white-space:pre-wrap;line-height:1.5">${item.text ? escapeHtml(item.text) : '<span style="color:var(--muted)">Пока нет записи.</span>'}</p>
+        <div class="toolbar">
+          <button class="btn" id="fav-toggle">${item.fav ? '★ В избранном' : '☆ В избранное'}</button>
+          <button class="btn primary edit-only" id="edit-day">Изменить</button>
+        </div>
+      `);
+      document.getElementById('modal-close').onclick = closeModal;
+      document.getElementById('fav-toggle').onclick = async () => {
+        const next = { ...item, fav: !item.fav, updatedAt: new Date().toISOString() };
+        state.meta[key] = next;
+        saveMeta();
+        renderCalendar();
+        try {
+          await pushDayState(key, next);
+          showToast('Обновлено в D1');
+        } catch (err) {
+          showToast(err.message || 'Сохранено локально');
+        }
+        openDayModal(key);
+      };
+      const editBtn = document.getElementById('edit-day');
+      if (editBtn) editBtn.onclick = () => openEditorModal(key);
+    }
+
+    function compressPhotoToBlob(file) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+        img.onload = () => {
+          URL.revokeObjectURL(url);
+          const maxSide = 960;
+          let { width, height } = img;
+          if (width > maxSide || height > maxSide) {
+            if (width > height) { height = Math.round((height * maxSide) / width); width = maxSide; }
+            else { width = Math.round((width * maxSide) / height); height = maxSide; }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+          canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('blob')), 'image/jpeg', 0.76);
+        };
+        img.onerror = reject;
+        img.src = url;
+      });
+    }
+
+    function openEditorModal(presetKey = '') {
+      if (!ensureAdminToken()) {
+        showToast('Нужен ADMIN_TOKEN для редактирования');
+        return;
+      }
+      const current = state.meta[presetKey] || { text: '', fav: false, hasPhoto: false, hasAudio: false, updatedAt: '' };
+      let draftPhotoBlob = null;
+      let draftAudioBlob = null;
+      let clearPhoto = false;
+      let clearAudio = false;
+
+      openModalHtml(`
+        <div class="topbar">
+          <h3 style="margin:0">Запись</h3>
+          <button class="btn ghost" id="modal-close">✕</button>
+        </div>
+        <input class="field" type="date" id="ed-date" value="${presetKey || nowMskParts().key}" min="2026-01-02" max="2030-12-31" />
+        <textarea class="field" id="ed-text" rows="4" placeholder="Подпись к дню...">${escapeHtml(current.text || '')}</textarea>
+        <div class="toolbar" style="margin-top:10px">
+          <label class="btn">Фото (JPEG)<input type="file" id="ed-photo" accept="image/*" hidden /></label>
+          <label class="btn">Аудио<input type="file" id="ed-audio" accept="audio/*" hidden /></label>
+          ${current.hasPhoto ? '<button class="btn ghost" id="clr-photo">Убрать фото</button>' : ''}
+          ${current.hasAudio ? '<button class="btn ghost" id="clr-audio">Убрать аудио</button>' : ''}
+        </div>
+        <div class="toolbar" style="margin-top:14px">
+          <button class="btn primary" id="ed-save">Сохранить</button>
+        </div>
+      `);
+
+      document.getElementById('modal-close').onclick = closeModal;
+      document.getElementById('ed-photo').onchange = async (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (!f) return;
+        try {
+          draftPhotoBlob = await compressPhotoToBlob(f);
+          clearPhoto = false;
+          const kb = Math.round(draftPhotoBlob.size / 1024);
+          if (draftPhotoBlob.size > MAX_D1_MEDIA_BYTES) {
+            showToast(`Фото больше лимита D1 (${kb} КБ)`);
+          } else if (draftPhotoBlob.size > WARN_PHOTO_BYTES) {
+            showToast(`Фото тяжёлое после сжатия: ${kb} КБ`);
+          } else {
+            showToast(`Фото готово (${kb} КБ)`);
+          }
+        } catch (_) { showToast('Не удалось сжать фото'); }
+      };
+      document.getElementById('ed-audio').onchange = (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (!f) return;
+        if (f.size > MAX_AUDIO_BYTES) { showToast('Аудио больше 8 МБ — выберите файл короче'); return; }
+        if (f.size > MAX_D1_MEDIA_BYTES) { showToast('Для D1 аудио должно быть до ~1.8 МБ'); return; }
+        draftAudioBlob = f;
+        clearAudio = false;
+        showToast('Аудио готово');
+      };
+      const clrPhotoBtn = document.getElementById('clr-photo');
+      if (clrPhotoBtn) clrPhotoBtn.onclick = () => { clearPhoto = true; draftPhotoBlob = null; showToast('Фото будет удалено'); };
+      const clrAudioBtn = document.getElementById('clr-audio');
+      if (clrAudioBtn) clrAudioBtn.onclick = () => { clearAudio = true; draftAudioBlob = null; showToast('Аудио будет удалено'); };
+
+      document.getElementById('ed-save').onclick = async () => {
+        const key = document.getElementById('ed-date').value;
+        if (!key) return;
+        const text = document.getElementById('ed-text').value.trim();
+        let hasPhoto = Boolean(current.hasPhoto);
+        let hasAudio = Boolean(current.hasAudio);
+
+        try {
+          if (clearPhoto) { await deleteMediaRemote(key, 'photo'); hasPhoto = false; }
+          else if (draftPhotoBlob) { await uploadMediaRemote(key, 'photo', draftPhotoBlob); hasPhoto = true; }
+
+          if (clearAudio) { await deleteMediaRemote(key, 'audio'); hasAudio = false; }
+          else if (draftAudioBlob) { await uploadMediaRemote(key, 'audio', draftAudioBlob); hasAudio = true; }
+
+          const nextEntry = {
+            text,
+            fav: Boolean(current.fav),
+            hasPhoto,
+            hasAudio,
+            updatedAt: new Date().toISOString()
+          };
+          state.meta[key] = nextEntry;
+          if (saveMeta()) {
+            await pushDayState(key, nextEntry);
+            const [y, m] = key.split('-').map(Number);
+            state.y = y;
+            state.m = m - 1;
+            renderCalendar();
+            await updateStorageStatus(false);
+            closeModal();
+            showToast('Сохранено в D1 и кэше');
+          }
+        } catch (err) {
+          showToast(err.message || 'Ошибка сохранения');
+        }
       };
     }
-  }
-  return merged;
-}
 
-async function pullRemoteState() {
-  try {
-    const res = await fetch(`${API_BASE}/api/state`, { cache: 'no-store' });
-    if (!res.ok) return false;
-    const remoteMeta = await res.json();
-    state.meta = mergeMeta(state.meta, remoteMeta);
-    saveLocalMeta(state.meta);
-    return true;
-  } catch (_) {
-    return false;
-  }
-}
+    function openFavoritesModal() {
+      const items = Object.entries(state.meta).filter(([, v]) => v && v.fav);
+      const listHtml = items.length
+        ? items.map(([k, v]) => `<div style="padding:10px 0;border-bottom:1px solid #eee"><strong>${k}</strong><div style="color:var(--muted);font-size:13px">${escapeHtml(v.text || 'Без текста')}</div></div>`).join('')
+        : '<p style="color:var(--muted)">Пока нет избранных дней.</p>';
+      openModalHtml(`<div class="topbar"><h3 style="margin:0">Избранное</h3><button class="btn ghost" id="modal-close">✕</button></div>${listHtml}`);
+      document.getElementById('modal-close').onclick = closeModal;
+    }
 
-async function pushDayState(dateKey, entry) {
-  const token = ensureAdminToken();
-  if (!token) throw new Error('Не задан ADMIN_TOKEN');
+    async function init() {
+      loadMeta();
+      tickTimer();
+      renderCalendar();
+      setupSwipe();
 
-  const payload = {
-    [dateKey]: {
-      text: entry.text || '',
-      fav: Boolean(entry.fav),
-      hasPhoto: Boolean(entry.hasPhoto),
-      hasAudio: Boolean(entry.hasAudio),
-      updatedAt: entry.updatedAt || new Date().toISOString(),
-    },
-  };
+      try {
+        state.db = await openMediaDb();
+        await migrateLegacyLocalStorage();
+        renderCalendar();
+      } catch (_) {}
 
-  const res = await fetch(`${API_BASE}/api/state`, {
-    method: 'PUT',
-    headers: authHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify(payload),
-  });
+      await pullRemoteState();
+      renderCalendar();
+      await updateStorageStatus(true);
 
-  if (res.status === 401) {
-    localStorage.removeItem(ADMIN_TOKEN_KEY);
-    throw new Error('Неверный ADMIN_TOKEN (401)');
-  }
-  if (!res.ok) throw new Error(`Ошибка сохранения метаданных (${res.status})`);
-}
+      let timerId = setInterval(tickTimer, 1000);
+      document.addEventListener('visibilitychange', () => {
+        clearInterval(timerId);
+        if (!document.hidden) {
+          tickTimer();
+          timerId = setInterval(tickTimer, 1000);
+          pullRemoteState().then((ok) => { if (ok) renderCalendar(); });
+        }
+      });
 
-function mediaKey(dateKey, kind) {
-  return `${dateKey}:${kind}`; // 'photo' | 'audio'
-}
+      document.getElementById('prev-month-btn').onclick = () => stepMonth(-1);
+      document.getElementById('next-month-btn').onclick = () => stepMonth(1);
+      document.addEventListener('keydown', (e) => {
+        if (document.getElementById('modal-backdrop').classList.contains('open')) {
+          if (e.key === 'Escape') closeModal();
+          return;
+        }
+        if (!document.getElementById('screen-calendar').classList.contains('active')) return;
+        if (e.key === 'ArrowLeft') stepMonth(-1);
+        else if (e.key === 'ArrowRight') stepMonth(1);
+      });
 
-async function getMediaBlob(dateKey, kind) {
-  const key = mediaKey(dateKey, kind);
-  const cached = await idbGetMedia(key);
-  if (cached) return cached;
+      document.getElementById('open-calendar-btn').onclick = () => {
+        document.getElementById('screen-intro').classList.remove('active');
+        document.getElementById('screen-calendar').classList.add('active');
+        if (!state.viewOnly) updateStorageStatus(false);
+      };
+      document.getElementById('back-intro-btn').onclick = () => {
+        document.getElementById('screen-calendar').classList.remove('active');
+        document.getElementById('screen-intro').classList.add('active');
+      };
+      document.getElementById('toggle-view-btn').onclick = () => {
+        if (state.viewOnly) {
+          if (!ensureAdminToken()) {
+            showToast('Редактирование доступно только с ADMIN_TOKEN');
+            return;
+          }
+          state.viewOnly = false;
+        } else {
+          state.viewOnly = true;
+        }
+        try { localStorage.setItem(VIEW_ONLY_KEY, state.viewOnly ? '1' : '0'); } catch (_) {}
+        applyViewOnly();
+      };
+      document.getElementById('add-btn').onclick = () => openEditorModal();
+      document.getElementById('favorites-btn').onclick = openFavoritesModal;
+      document.getElementById('random-btn').onclick = () => {
+        const keys = Object.keys(state.meta).filter((k) => !isLockedKey(k));
+        if (!keys.length) { showToast('Сначала добавьте хотя бы один день'); return; }
+        const picked = keys[Math.floor(Math.random() * keys.length)];
+        const [y, m] = picked.split('-').map(Number);
+        state.y = y;
+        state.m = m - 1;
+        renderCalendar();
+        openDayModal(picked);
+      };
+      document.getElementById('export-btn').onclick = () => {
+        const blob = new Blob([JSON.stringify(state.meta, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `nash-god-meta-${nowMskParts().key}.json`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      };
+      const importInput = document.getElementById('import-file');
+      document.getElementById('import-btn').onclick = () => importInput.click();
+      importInput.onchange = (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (!f) return;
+        const r = new FileReader();
+        r.onload = async () => {
+          try {
+            const parsed = JSON.parse(String(r.result || '{}'));
+            state.meta = mergeMeta(state.meta, parsed);
+            if (saveMeta()) {
+              renderCalendar();
+              await updateStorageStatus(false);
+              showToast('Метаданные импортированы');
+            }
+          } catch (_) { showToast('Некорректный JSON'); }
+        };
+        r.readAsText(f);
+      };
+      document.getElementById('modal-backdrop').onclick = (e) => {
+        if (e.target.id === 'modal-backdrop') closeModal();
+      };
 
-  const entry = state.meta?.[dateKey];
-  const expected = kind === 'photo' ? entry?.hasPhoto : entry?.hasAudio;
-  if (!expected) return null;
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      }
+    }
 
-  try {
-    const res = await fetch(`${API_BASE}/api/media/${encodeURIComponent(key)}`);
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    await idbPutMedia(key, blob);
-    return blob;
-  } catch (_) {
-    return null;
-  }
-}
-
-async function uploadMediaBlob(dateKey, kind, blob) {
-  if (!blob) return;
-  if (blob.size > MAX_D1_MEDIA_BYTES) {
-    throw new Error(`Файл слишком большой для D1 (${(blob.size / 1_000_000).toFixed(2)} МБ)`);
-  }
-  const key = mediaKey(dateKey, kind);
-  const res = await fetch(`${API_BASE}/api/media/${encodeURIComponent(key)}`, {
-    method: 'PUT',
-    headers: authHeaders({ 'Content-Type': blob.type || 'application/octet-stream' }),
-    body: blob,
-  });
-  if (res.status === 401) {
-    localStorage.removeItem(ADMIN_TOKEN_KEY);
-    throw new Error('Неверный ADMIN_TOKEN (401)');
-  }
-  if (!res.ok) throw new Error(`Ошибка загрузки ${kind} (${res.status})`);
-  await idbPutMedia(key, blob);
-}
-
-async function deleteMediaRemote(dateKey, kind) {
-  const key = mediaKey(dateKey, kind);
-  const res = await fetch(`${API_BASE}/api/media/${encodeURIComponent(key)}`, {
-    method: 'DELETE',
-    headers: authHeaders(),
-  });
-  if (res.status === 401) {
-    localStorage.removeItem(ADMIN_TOKEN_KEY);
-    throw new Error('Неверный ADMIN_TOKEN (401)');
-  }
-  if (!res.ok && res.status !== 404) {
-    throw new Error(`Ошибка удаления ${kind} (${res.status})`);
-  }
-  await idbDeleteMedia(key);
-}
-
-async function compressPhotoForD1(file, maxSide = 960, quality = 0.74) {
-  if (file.size <= MAX_D1_MEDIA_BYTES && file.type === 'image/jpeg') return file;
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  const ctx = canvas.getContext('2d');
-  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error('Не удалось сжать фото'))),
-      'image/jpeg',
-      quality
-    );
-  });
-}
-
-// При старте приложения:
-state.meta = loadLocalMeta();
-renderCalendar();
-pullRemoteState().then((ok) => {
-  if (ok) renderCalendar();
-});
-
-// При сохранении записи за конкретный день (dateKey):
-async function saveDayEntry({ dateKey, text, fav, photoFile, removePhoto, audioBlob, removeAudio }) {
-  ensureAdminToken();
-  const prev = state.meta[dateKey] || {};
-  let hasPhoto = Boolean(prev.hasPhoto);
-  let hasAudio = Boolean(prev.hasAudio);
-
-  if (removePhoto) {
-    await deleteMediaRemote(dateKey, 'photo');
-    hasPhoto = false;
-  } else if (photoFile) {
-    const compressed = await compressPhotoForD1(photoFile);
-    await uploadMediaBlob(dateKey, 'photo', compressed);
-    hasPhoto = true;
-  }
-
-  if (removeAudio) {
-    await deleteMediaRemote(dateKey, 'audio');
-    hasAudio = false;
-  } else if (audioBlob) {
-    await uploadMediaBlob(dateKey, 'audio', audioBlob);
-    hasAudio = true;
-  }
-
-  const nextEntry = {
-    text: text ?? '',
-    fav: Boolean(fav),
-    hasPhoto,
-    hasAudio,
-    updatedAt: new Date().toISOString(),
-  };
-
-  state.meta[dateKey] = nextEntry;
-  saveLocalMeta(state.meta);
-  await pushDayState(dateKey, nextEntry);
-  renderCalendar();
-}
+    document.addEventListener('DOMContentLoaded', init);
+  </script>
+</body>
+</html>

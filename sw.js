@@ -1,4 +1,4 @@
-const CACHE_NAME = 'our-year-v4';
+const CACHE_NAME = 'our-year-v5';
 const ASSETS = ['./', './index.html', './manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {

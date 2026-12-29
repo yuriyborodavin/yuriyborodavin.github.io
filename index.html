@@ -321,7 +321,8 @@
       viewOnly: true,
       lockedModalKey: null,
       isAnimating: false,
-      activeUrls: []
+      activeUrls: [],
+      lastPullMs: 0
     };
 
     function showToast(msg) {
@@ -422,12 +423,38 @@
       return url;
     }
 
-    function normalizeBlobMime(blob, kind) {
+    function isImageBytes(bytes) {
+      if (!bytes || bytes.length < 4) return false;
+      // JPEG: FF D8 FF
+      if (bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF) return true;
+      // PNG: 89 50 4E 47
+      if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47) return true;
+      // GIF: 47 49 46 38
+      if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) return true;
+      // WEBP: RIFF....WEBP
+      if (
+        bytes.length >= 12 &&
+        bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+        bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+      ) return true;
+      return false;
+    }
+
+    async function normalizeBlobMime(blob, kind) {
       if (!blob || blob.size === 0) return null;
-      if (kind === 'photo' && (!blob.type || blob.type === 'application/octet-stream')) {
-        return new Blob([blob], { type: 'image/jpeg' });
+      if (kind !== 'photo') return blob;
+
+      const head = new Uint8Array(await blob.slice(0, 16).arrayBuffer());
+      if (!isImageBytes(head)) return null;
+
+      let mime = (blob.type || '').split(';')[0].trim().toLowerCase();
+      if (!mime || mime === 'application/octet-stream' || mime === 'text/plain') {
+        if (head[0] === 0x89) mime = 'image/png';
+        else if (head[0] === 0x47) mime = 'image/gif';
+        else if (head[0] === 0x52) mime = 'image/webp';
+        else mime = 'image/jpeg';
       }
-      return blob;
+      return blob.type === mime ? blob : new Blob([blob], { type: mime });
     }
 
     function loadMeta() {
@@ -474,12 +501,14 @@
       return merged;
     }
 
-    async function pullRemoteState() {
+    async function pullRemoteState(force = false) {
+      if (!force && Date.now() - state.lastPullMs < 120_000) return false;
       try {
         const res = await fetch(`${API_BASE}/api/state`, { cache: 'no-store' });
         if (!res.ok) return false;
         const remoteMeta = await res.json();
         state.meta = mergeMeta(state.meta, remoteMeta);
+        state.lastPullMs = Date.now();
         saveMeta();
         return true;
       } catch (_) {
@@ -498,19 +527,25 @@
 
     async function getMediaWithSync(key, kind, expected) {
       const mediaId = `${key}:${kind}`;
-      const cached = normalizeBlobMime(await idbGet(mediaId), kind);
-      if (cached) return cached;
+      const cachedRaw = await idbGet(mediaId);
+      if (cachedRaw) {
+        const cached = await normalizeBlobMime(cachedRaw, kind);
+        if (cached) return cached;
+        await idbDelete(mediaId);
+      }
+
+      if (!expected) return null;
 
       try {
-        const res = await fetch(`${API_BASE}/api/media/${encodeURIComponent(mediaId)}`, { cache: 'no-store' });
+        const res = await fetch(`${API_BASE}/api/media/${encodeURIComponent(mediaId)}`);
         if (!res.ok) return null;
         const rawBlob = await res.blob();
-        const blob = normalizeBlobMime(rawBlob, kind);
+        const blob = await normalizeBlobMime(rawBlob, kind);
         if (!blob) return null;
         await idbPut(mediaId, blob);
         return blob;
       } catch (_) {
-        return expected ? null : null;
+        return null;
       }
     }
 
@@ -519,7 +554,7 @@
         throw new Error(`Файл больше лимита D1 (${(blob.size / 1_000_000).toFixed(2)} МБ)`);
       }
       const mediaId = `${key}:${kind}`;
-      const normalized = normalizeBlobMime(blob, kind) || blob;
+      const normalized = (await normalizeBlobMime(blob, kind)) || blob;
       const res = await fetch(`${API_BASE}/api/media/${encodeURIComponent(mediaId)}`, {
         method: 'PUT',
         headers: { 'Content-Type': normalized.type || 'application/octet-stream' },
@@ -837,7 +872,7 @@
           draftPhotoBlob = await compressPhotoToBlob(f);
           clearPhoto = false;
           const kb = Math.round(draftPhotoBlob.size / 1024);
-          const url = URL.createObjectURL(draftPhotoBlob);
+          const url = trackUrl(draftPhotoBlob);
           document.getElementById('ed-preview').innerHTML = `<img class="preview-img" src="${url}" alt="" />`;
           if (draftPhotoBlob.size > MAX_D1_MEDIA_BYTES) {
             showToast(`Фото больше лимита D1 (${kb} КБ)`);
@@ -925,7 +960,7 @@
         renderCalendar();
       } catch (_) {}
 
-      await pullRemoteState();
+      await pullRemoteState(true);
       renderCalendar();
       await updateStorageStatus(true);
 
@@ -935,7 +970,6 @@
         if (!document.hidden) {
           tickTimer();
           timerId = setInterval(tickTimer, 1000);
-          pullRemoteState().then((ok) => { if (ok) renderCalendar(); });
         }
       });
 

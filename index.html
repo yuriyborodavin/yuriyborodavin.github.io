@@ -1,3 +1,6 @@
+Вот цельный обновлённый `index.html` с версионированием кэша по `updatedAt` (и в `IndexedDB`, и в URL для `<img>` и аудио), сохранением VPN-устойчивой загрузки с откатом на прямой `<img>` и без затирания записей в D1 при сбое декодирования.
+
+```html
 <!doctype html>
 <html lang="ru">
 <head>
@@ -162,7 +165,6 @@
       min-height: 16px;
     }
 
-    /* Modal */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -208,9 +210,7 @@
       cursor: pointer;
     }
 
-    .photo-box {
-      margin-bottom: 14px;
-    }
+    .photo-box { margin-bottom: 14px; }
     .photo-box img {
       width: 100%;
       max-height: 360px;
@@ -352,7 +352,7 @@
     ];
 
     let currentYear = 2026;
-    let currentMonth = 0; // 0 = Январь
+    let currentMonth = 0;
     let onlyFavs = false;
     let editMode = false;
     let activeDayKey = null;
@@ -381,6 +381,22 @@
 
     function pad(n) { return String(n).padStart(2, '0'); }
     function makeDayKey(y, m, d) { return `${y}-${pad(m + 1)}-${pad(d)}`; }
+
+    function getDayVersion(dayKey, overrideVersion = '') {
+      if (overrideVersion) return String(overrideVersion);
+      return String(state?.[dayKey]?.updatedAt || 'v1');
+    }
+
+    function getMediaCacheKey(dayKey, kind = 'photo', overrideVersion = '') {
+      return `${dayKey}:${kind}:${getDayVersion(dayKey, overrideVersion)}`;
+    }
+
+    function getMediaUrl(dayKey, kind = 'photo', overrideVersion = '', extraParam = '') {
+      const mediaId = `${dayKey}:${kind}`;
+      const ver = encodeURIComponent(getDayVersion(dayKey, overrideVersion));
+      const suffix = extraParam ? `&${extraParam}` : '';
+      return `${API_BASE}/api/media/${encodeURIComponent(mediaId)}?v=${ver}${suffix}`;
+    }
 
     function openMediaDb() {
       return new Promise((resolve, reject) => {
@@ -416,11 +432,20 @@
       });
     }
 
-    async function idbDeleteMedia(key) {
+    async function idbDeleteMediaByPrefix(prefix) {
       const db = await openMediaDb();
       return new Promise((resolve, reject) => {
         const tx = db.transaction(IDB_STORE, 'readwrite');
-        tx.objectStore(IDB_STORE).delete(key);
+        const store = tx.objectStore(IDB_STORE);
+        const req = store.openCursor();
+        req.onsuccess = () => {
+          const cursor = req.result;
+          if (!cursor) return;
+          if (String(cursor.key).startsWith(prefix)) {
+            cursor.delete();
+          }
+          cursor.continue();
+        };
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
       });
@@ -442,11 +467,11 @@
       return clean.startsWith('image/') ? clean : '';
     }
 
-    async function fetchMediaBlobVpnSafe(mediaId) {
-      const url = `${API_BASE}/api/media/${encodeURIComponent(mediaId)}?t=${Date.now()}`;
+    async function fetchMediaBlobVpnSafe(dayKey, kind = 'photo', version = '') {
+      const url = getMediaUrl(dayKey, kind, version);
       const res = await fetch(url, {
         method: 'GET',
-        cache: 'no-store',
+        cache: 'default',
         mode: 'cors',
         credentials: 'omit',
       });
@@ -468,10 +493,11 @@
       return blob;
     }
 
-    async function loadPhotoForDay(dayKey) {
-      const mediaId = `${dayKey}:photo`;
+    async function loadPhotoForDay(dayKey, version = '') {
+      const cacheKey = getMediaCacheKey(dayKey, 'photo', version);
+
       try {
-        const cached = await idbGetMedia(mediaId);
+        const cached = await idbGetMedia(cacheKey);
         if (cached && cached.size > 16) {
           const head = new Uint8Array(await cached.slice(0, 12).arrayBuffer());
           const mime = detectImageMime(head, cached.type);
@@ -484,8 +510,8 @@
       let lastErr = null;
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
-          const blob = await fetchMediaBlobVpnSafe(mediaId);
-          await idbPutMedia(mediaId, blob).catch(() => {});
+          const blob = await fetchMediaBlobVpnSafe(dayKey, 'photo', version);
+          await idbPutMedia(cacheKey, blob).catch(() => {});
           return blob;
         } catch (err) {
           lastErr = err;
@@ -508,7 +534,7 @@
       }
     }
 
-    async function renderModalPhoto(dayKey) {
+    async function renderModalPhoto(dayKey, version = '') {
       cleanupMediaUrls();
       modalPhoto.removeAttribute('decoding');
       modalPhoto.removeAttribute('crossorigin');
@@ -518,12 +544,10 @@
       modalPhoto.style.display = 'none';
       modalPhotoStatus.textContent = 'Загрузка фото...';
 
-      const mediaId = `${dayKey}:photo`;
-      const directUrl = `${API_BASE}/api/media/${encodeURIComponent(mediaId)}?v=${Date.now()}`;
+      const directUrl = getMediaUrl(dayKey, 'photo', version, 'direct=1');
 
-      // 1. Пробуем blob: из кэша или fetch (под двойным VPN может упасть)
       try {
-        const blob = await loadPhotoForDay(dayKey);
+        const blob = await loadPhotoForDay(dayKey, version);
         if (blob && blob.size > 16) {
           activeBlobUrl = URL.createObjectURL(blob);
           const decodedOk = await new Promise((resolve) => {
@@ -547,7 +571,6 @@
         }
       } catch (_) {}
 
-      // 2. Фолбэк на прямой URL без blob: (не затираем запись в D1)
       modalPhoto.onload = () => {
         modalPhotoStatus.textContent = '';
         modalPhoto.style.display = 'block';
@@ -559,7 +582,7 @@
       modalPhoto.src = directUrl;
     }
 
-    async function renderModalAudio(dayKey) {
+    async function renderModalAudio(dayKey, version = '') {
       modalAudio.pause();
       modalAudio.removeAttribute('src');
       modalAudio.style.display = 'none';
@@ -567,18 +590,20 @@
       const entry = state[dayKey];
       if (!entry || !entry.hasAudio) return;
 
-      const mediaId = `${dayKey}:audio`;
+      const cacheKey = getMediaCacheKey(dayKey, 'audio', version);
+      const url = getMediaUrl(dayKey, 'audio', version);
+
       try {
-        let blob = await idbGetMedia(mediaId);
+        let blob = await idbGetMedia(cacheKey);
         if (!blob) {
-          const res = await fetch(`${API_BASE}/api/media/${encodeURIComponent(mediaId)}?t=${Date.now()}`, {
-            cache: 'no-store',
+          const res = await fetch(url, {
+            cache: 'default',
             mode: 'cors',
             credentials: 'omit',
           });
           if (res.ok) {
             blob = await res.blob();
-            await idbPutMedia(mediaId, blob).catch(() => {});
+            await idbPutMedia(cacheKey, blob).catch(() => {});
           }
         }
         if (blob && blob.size > 0) {
@@ -589,7 +614,7 @@
         }
       } catch (_) {}
 
-      modalAudio.src = `${API_BASE}/api/media/${encodeURIComponent(mediaId)}?v=${Date.now()}`;
+      modalAudio.src = url;
       modalAudio.style.display = 'block';
     }
 
@@ -632,7 +657,8 @@
       }
     }
 
-    async function uploadMedia(mediaId, file) {
+    async function uploadMedia(dayKey, kind, file, version) {
+      const mediaId = `${dayKey}:${kind}`;
       const res = await fetch(`${API_BASE}/api/media/${encodeURIComponent(mediaId)}`, {
         method: 'PUT',
         headers: { 'Content-Type': file.type || 'application/octet-stream' },
@@ -641,16 +667,18 @@
         credentials: 'omit',
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      await idbPutMedia(mediaId, file).catch(() => {});
+      await idbDeleteMediaByPrefix(`${dayKey}:${kind}:`).catch(() => {});
+      await idbPutMedia(getMediaCacheKey(dayKey, kind, version), file).catch(() => {});
     }
 
-    async function deleteMedia(mediaId) {
+    async function deleteMedia(dayKey, kind) {
+      const mediaId = `${dayKey}:${kind}`;
       await fetch(`${API_BASE}/api/media/${encodeURIComponent(mediaId)}`, {
         method: 'DELETE',
         mode: 'cors',
         credentials: 'omit',
       }).catch(() => {});
-      await idbDeleteMedia(mediaId).catch(() => {});
+      await idbDeleteMediaByPrefix(`${dayKey}:${kind}:`).catch(() => {});
     }
 
     function updateFavsCounter() {
@@ -664,7 +692,7 @@
       daysGrid.innerHTML = '';
 
       const firstDay = new Date(currentYear, currentMonth, 1);
-      const offset = (firstDay.getDay() + 6) % 7; // ПН=0
+      const offset = (firstDay.getDay() + 6) % 7;
       const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
 
       for (let i = 0; i < offset; i++) {
@@ -698,7 +726,8 @@
 
     async function openDayModal(dayKey) {
       activeDayKey = dayKey;
-      const entry = state[dayKey] || { text: '', fav: false, hasPhoto: false, hasAudio: false };
+      const entry = state[dayKey] || { text: '', fav: false, hasPhoto: false, hasAudio: false, updatedAt: 'v1' };
+      const version = getDayVersion(dayKey, entry.updatedAt);
 
       modalTitle.textContent = dayKey;
       modalText.textContent = entry.text ? entry.text : 'Пока нет записи.';
@@ -712,7 +741,7 @@
       backdrop.setAttribute('aria-hidden', 'false');
 
       if (entry.hasPhoto) {
-        await renderModalPhoto(dayKey);
+        await renderModalPhoto(dayKey, version);
       } else {
         cleanupMediaUrls();
         modalPhoto.removeAttribute('src');
@@ -720,7 +749,7 @@
         modalPhotoStatus.textContent = '';
       }
 
-      await renderModalAudio(dayKey);
+      await renderModalAudio(dayKey, version);
     }
 
     function closeModal() {
@@ -796,7 +825,7 @@
 
     document.getElementById('btn-remove-photo').addEventListener('click', async () => {
       if (!activeDayKey) return;
-      await deleteMedia(`${activeDayKey}:photo`);
+      await deleteMedia(activeDayKey, 'photo');
       const prev = state[activeDayKey] || { text: '', fav: false, hasPhoto: false, hasAudio: false };
       const next = { ...prev, hasPhoto: false, updatedAt: new Date().toISOString() };
       await saveStatePatch(activeDayKey, next);
@@ -805,7 +834,7 @@
 
     document.getElementById('btn-remove-audio').addEventListener('click', async () => {
       if (!activeDayKey) return;
-      await deleteMedia(`${activeDayKey}:audio`);
+      await deleteMedia(activeDayKey, 'audio');
       const prev = state[activeDayKey] || { text: '', fav: false, hasPhoto: false, hasAudio: false };
       const next = { ...prev, hasAudio: false, updatedAt: new Date().toISOString() };
       await saveStatePatch(activeDayKey, next);
@@ -817,16 +846,17 @@
       const prev = state[activeDayKey] || { text: '', fav: false, hasPhoto: false, hasAudio: false };
       let hasPhoto = Boolean(prev.hasPhoto);
       let hasAudio = Boolean(prev.hasAudio);
+      const nextVersion = new Date().toISOString();
 
       const photoFile = photoInput.files && photoInput.files[0];
       if (photoFile) {
-        await uploadMedia(`${activeDayKey}:photo`, photoFile);
+        await uploadMedia(activeDayKey, 'photo', photoFile, nextVersion);
         hasPhoto = true;
       }
 
       const audioFile = audioInput.files && audioInput.files[0];
       if (audioFile) {
-        await uploadMedia(`${activeDayKey}:audio`, audioFile);
+        await uploadMedia(activeDayKey, 'audio', audioFile, nextVersion);
         hasAudio = true;
       }
 
@@ -835,7 +865,7 @@
         fav: Boolean(prev.fav),
         hasPhoto,
         hasAudio,
-        updatedAt: new Date().toISOString(),
+        updatedAt: nextVersion,
       };
 
       await saveStatePatch(activeDayKey, next);
@@ -851,3 +881,5 @@
   </script>
 </body>
 </html>
+
+```

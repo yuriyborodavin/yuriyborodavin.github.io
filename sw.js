@@ -1,4 +1,4 @@
-const CACHE_NAME = 'our-year-v6';
+const CACHE_NAME = 'our-year-v7';
 const STATIC_ASSETS = [
   './',
   './index.html',

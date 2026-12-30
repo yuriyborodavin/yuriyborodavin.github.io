@@ -265,6 +265,11 @@
       min-height: 18px;
     }
 
+    .anniv-heart {
+      color: var(--accent);
+      font-size: 13px;
+    }
+
     .sync-status {
       margin-top: 12px;
       font-size: 12.5px;
@@ -274,17 +279,6 @@
       align-items: center;
       gap: 12px;
       flex-wrap: wrap;
-    }
-
-    .sync-actions {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .btn-mini {
-      padding: 4px 10px;
-      font-size: 12px;
     }
 
     .backdrop {
@@ -478,6 +472,7 @@
       <div class="nav-left">
         <button id="btn-start" type="button">← Начало</button>
         <button id="btn-today" type="button" style="display:none;">Сегодня</button>
+        <button id="btn-random" type="button">Случайный день</button>
         <button id="btn-favs" type="button">Избранное (0)</button>
       </div>
       <div class="nav-right">
@@ -494,10 +489,6 @@
       <div class="grid" id="calendar-grid"></div>
       <div class="sync-status">
         <span id="sync-state">Локальный кэш готов</span>
-        <div class="sync-actions">
-          <button class="btn-mini" id="btn-sync" type="button">Синхронизировать</button>
-          <span id="msk-clock"></span>
-        </div>
       </div>
     </main>
   </div>
@@ -526,11 +517,11 @@
         <textarea id="edit-text" placeholder="Напиши заметку за этот день…"></textarea>
         <div class="field-row">
           <label>Фото: <input id="edit-photo" type="file" accept="image/*" /></label>
-          <button class="btn-mini" id="btn-remove-photo" type="button">Удалить фото</button>
+          <button class="btn" id="btn-remove-photo" type="button">Удалить фото</button>
         </div>
         <div class="field-row">
           <label>Аудио: <input id="edit-audio" type="file" accept="audio/*" /></label>
-          <button class="btn-mini" id="btn-remove-audio" type="button">Удалить аудио</button>
+          <button class="btn" id="btn-remove-audio" type="button">Удалить аудио</button>
         </div>
         <div class="field-row">
           <button class="btn-accent" id="save-entry" type="button">Сохранить</button>
@@ -608,6 +599,10 @@
 
       function isLockedKey(key) {
         return key > todayKeyMsk();
+      }
+
+      function isAnniversaryDay(key) {
+        return typeof key === "string" && key.endsWith("-01-02");
       }
 
       function shiftKey(key, deltaDays) {
@@ -706,7 +701,6 @@
       const elTogether = document.getElementById("together-counter");
       const elAnniv = document.getElementById("anniversary-counter");
       const elSyncState = document.getElementById("sync-state");
-      const elMskClock = document.getElementById("msk-clock");
 
       const dayBackdrop = document.getElementById("day-backdrop");
       const dayModal = document.getElementById("day-modal");
@@ -864,8 +858,6 @@
           const diffDays = Math.max(1, Math.ceil((targetMs - nowMs) / 86400000));
           elAnniv.textContent = `До 02.01.${targetYear}: ${diffDays} дн.`;
         }
-
-        elMskClock.textContent = `МСК: ${String(msk.hours).padStart(2, "0")}:${String(msk.minutes).padStart(2, "0")}:${String(msk.seconds).padStart(2, "0")}`;
       }
 
       function updateFavsCounter() {
@@ -898,6 +890,7 @@
             const key = toKey(viewYear, viewMonth, d);
             const locked = isLockedKey(key);
             const rec = entries[key];
+            const isAnniv = isAnniversaryDay(key);
 
             if (onlyFavs && !(rec && rec.fav)) {
               const placeholder = document.createElement("div");
@@ -917,7 +910,11 @@
 
             const top = document.createElement("div");
             top.className = "day-top";
-            top.innerHTML = `<span class="day-num">${d}</span>` + (key === todayKey ? `<span class="today-tag">Сегодня</span>` : "");
+            const rightBadge =
+              key === todayKey
+                ? `<span class="today-tag">Сегодня</span>`
+                : (isAnniv ? `<span class="anniv-heart" title="2 января">♥</span>` : "");
+            top.innerHTML = `<span class="day-num">${d}</span>${rightBadge}`;
 
             const meta = document.createElement("div");
             meta.className = "day-meta";
@@ -952,6 +949,25 @@
         if (viewMonth < 0) { viewMonth = 11; viewYear -= 1; }
         else if (viewMonth > 11) { viewMonth = 0; viewYear += 1; }
         renderCalendar(true);
+      }
+
+      function openRandomDay() {
+        const today = todayKeyMsk();
+        const candidates = Object.entries(entries)
+          .filter(([k, e]) => k <= today && e && (e.text || e.hasPhoto || e.hasAudio || e.fav))
+          .map(([k]) => k);
+
+        if (!candidates.length) return;
+        const pool = activeKey && candidates.length > 1
+          ? candidates.filter((k) => k !== activeKey)
+          : candidates;
+        const pick = pool[Math.floor(Math.random() * pool.length)];
+        const p = parseKey(pick);
+        viewYear = p.year;
+        viewMonth = p.month;
+        onlyFavs = false;
+        renderCalendar(true);
+        openDayModal(pick);
       }
 
       // --- Замок ---
@@ -1173,10 +1189,10 @@
         viewMonth = m.month;
         renderCalendar(true);
       });
+      document.getElementById("btn-random").addEventListener("click", openRandomDay);
       elBtnFavs.addEventListener("click", () => { onlyFavs = !onlyFavs; renderCalendar(true); });
       document.getElementById("btn-prev").addEventListener("click", () => stepMonth(-1));
       document.getElementById("btn-next").addEventListener("click", () => stepMonth(1));
-      document.getElementById("btn-sync").addEventListener("click", () => syncFromCloud(true));
 
       document.getElementById("day-close").addEventListener("click", closeDayModal);
       dayBackdrop.addEventListener("click", (e) => { if (e.target === dayBackdrop) closeDayModal(); });

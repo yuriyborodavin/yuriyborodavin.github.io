@@ -6,18 +6,28 @@
   <title>Наш год вместе</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <meta name="theme-color" content="#d8c8be" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #e7dbd3;
-      --panel: #f4ece7;
-      --card: #efe4dd;
-      --ink: #2b2320;
-      --muted: #76665f;
-      --accent: #b87c6e;
+      --bg-top: #efe4dc;
+      --bg-bottom: #dfd0c6;
+      --panel: rgba(250, 244, 240, 0.9);
+      --card: #f5ebe4;
+      --ink: #2c221f;
+      --muted: #7a6860;
+      --accent: #b77667;
+      --accent-hover: #a56556;
+      --accent-soft: rgba(183, 118, 103, 0.14);
       --accent-ink: #ffffff;
-      --border: rgba(43, 35, 32, 0.12);
-      --shadow: 0 14px 36px rgba(43, 35, 32, 0.12);
-      --radius: 22px;
+      --audio-dot: #687c8d;
+      --border: rgba(44, 34, 31, 0.11);
+      --shadow: 0 20px 50px rgba(56, 40, 34, 0.12);
+      --shadow-soft: 0 8px 22px rgba(56, 40, 34, 0.06);
+      --radius-lg: 30px;
+      --radius-md: 20px;
+      --radius-sm: 16px;
     }
 
     * { box-sizing: border-box; }
@@ -25,15 +35,64 @@
       margin: 0;
       padding: 0;
       min-height: 100%;
-      background: var(--bg);
       color: var(--ink);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      background:
+        radial-gradient(900px 480px at 12% -6%, rgba(214, 165, 148, 0.34), transparent 62%),
+        radial-gradient(760px 460px at 92% 8%, rgba(168, 182, 194, 0.22), transparent 60%),
+        linear-gradient(180deg, var(--bg-top) 0%, var(--bg-bottom) 100%);
     }
 
     .wrap {
-      max-width: 780px;
+      max-width: 820px;
       margin: 0 auto;
-      padding: 20px 16px 48px;
+      padding: 24px 16px 56px;
+    }
+
+    .hero {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .hero-title {
+      margin: 0;
+      font-family: "Cormorant Garamond", Georgia, serif;
+      font-size: clamp(32px, 5vw, 44px);
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: -0.01em;
+    }
+    .hero-sub {
+      margin: 6px 0 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .counters {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 13px;
+      border-radius: 999px;
+      background: rgba(255, 250, 247, 0.82);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink);
+      box-shadow: var(--shadow-soft);
+    }
+    .pill-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
     }
 
     .topbar {
@@ -41,35 +100,43 @@
       gap: 10px;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 16px;
+      margin-bottom: 14px;
       flex-wrap: wrap;
     }
 
     .btn {
       appearance: none;
       border: 1px solid var(--border);
-      background: var(--panel);
+      background: rgba(255, 251, 248, 0.88);
       color: var(--ink);
       border-radius: 999px;
       padding: 10px 18px;
       font-size: 14px;
-      font-weight: 500;
+      font-weight: 600;
       cursor: pointer;
-      transition: transform 0.12s ease, background 0.15s ease;
+      box-shadow: var(--shadow-soft);
+      transition: transform 0.14s ease, background 0.16s ease, border-color 0.16s ease;
     }
-    .btn:hover { background: #fffaf7; }
-    .btn:active { transform: scale(0.98); }
+    .btn:hover {
+      background: #ffffff;
+      border-color: rgba(183, 118, 103, 0.35);
+      transform: translateY(-1px);
+    }
+    .btn:active { transform: translateY(0) scale(0.98); }
     .btn.primary {
       background: var(--accent);
       color: var(--accent-ink);
       border-color: transparent;
     }
+    .btn.primary:hover { background: var(--accent-hover); }
 
     .shell {
-      background: rgba(244, 236, 231, 0.72);
-      border: 1px solid var(--border);
-      border-radius: 28px;
-      padding: 20px;
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.65);
+      border-radius: var(--radius-lg);
+      padding: 22px;
       box-shadow: var(--shadow);
     }
 
@@ -79,14 +146,24 @@
       justify-content: space-between;
       gap: 12px;
       background: var(--card);
-      border-radius: 20px;
-      padding: 12px 16px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
       margin-bottom: 14px;
     }
     .month-title {
-      font-size: 22px;
-      font-weight: 600;
-      letter-spacing: -0.02em;
+      font-family: "Cormorant Garamond", Georgia, serif;
+      font-size: clamp(24px, 3.6vw, 30px);
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .nav-btn {
+      width: 42px;
+      height: 42px;
+      padding: 0;
+      display: grid;
+      place-items: center;
+      font-size: 18px;
     }
 
     .actions-row {
@@ -99,73 +176,143 @@
     .weekdays, .days {
       display: grid;
       grid-template-columns: repeat(7, 1fr);
-      gap: 8px;
+      gap: 9px;
     }
     .weekdays div {
       text-align: center;
-      font-size: 12px;
+      font-size: 11.5px;
+      letter-spacing: 0.06em;
       color: var(--muted);
-      padding: 6px 0;
-      font-weight: 600;
+      padding: 6px 0 8px;
+      font-weight: 700;
     }
 
     .day {
       aspect-ratio: 1 / 1;
-      border-radius: 18px;
+      border-radius: var(--radius-sm);
       border: 1px solid var(--border);
-      background: rgba(255, 252, 250, 0.78);
+      background: rgba(255, 253, 251, 0.86);
       color: var(--ink);
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 4px;
+      gap: 5px;
       cursor: pointer;
       font-size: 16px;
+      font-weight: 500;
       position: relative;
+      box-shadow: 0 2px 8px rgba(56, 40, 34, 0.03);
+      transition: transform 0.14s ease, box-shadow 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+    }
+    .day:hover:not(.empty) {
+      transform: translateY(-2px);
+      background: #ffffff;
+      border-color: rgba(183, 118, 103, 0.45);
+      box-shadow: 0 10px 20px rgba(56, 40, 34, 0.09);
     }
     .day.empty {
       background: transparent;
       border-color: transparent;
+      box-shadow: none;
       cursor: default;
     }
     .day.has-entry {
-      background: #fff9f5;
-      border-color: rgba(184, 124, 110, 0.45);
+      background: linear-gradient(180deg, #fffdfb 0%, #fbf1eb 100%);
+      border-color: rgba(183, 118, 103, 0.42);
       font-weight: 600;
+    }
+    .day.milestone {
+      border-color: rgba(183, 118, 103, 0.72);
+      box-shadow: inset 0 0 0 1px rgba(183, 118, 103, 0.25);
+    }
+    .day.milestone::after {
+      content: "♥";
+      position: absolute;
+      top: 6px;
+      right: 8px;
+      font-size: 10px;
+      color: var(--accent);
+    }
+    .day.is-fav::before {
+      content: "★";
+      position: absolute;
+      top: 5px;
+      left: 8px;
+      font-size: 10px;
+      color: #c7924b;
+    }
+    .day.locked {
+      background: rgba(235, 226, 220, 0.68);
+      border-color: rgba(44, 34, 31, 0.12);
+      color: rgba(44, 34, 31, 0.56);
+    }
+    .day.locked.milestone::after {
+      opacity: 0.45;
+    }
+    .lock-badge {
+      position: absolute;
+      top: 6px;
+      right: 7px;
+      font-size: 10px;
+      line-height: 1;
+      opacity: 0.78;
     }
     .dots {
       display: flex;
-      gap: 4px;
-      min-height: 6px;
+      gap: 5px;
+      min-height: 7px;
+      align-items: center;
     }
     .dot {
-      width: 6px;
-      height: 6px;
+      width: 6.5px;
+      height: 6.5px;
       border-radius: 50%;
       background: var(--accent);
     }
-    .dot.audio { background: #6b7d8c; }
+    .dot.audio { background: var(--audio-dot); }
 
-    .legend {
-      text-align: center;
+    .footer-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      font-size: 12.5px;
       color: var(--muted);
-      font-size: 13px;
-      margin-top: 16px;
     }
-
-    .status-bar {
-      text-align: center;
-      color: var(--muted);
-      font-size: 12px;
-      margin-top: 8px;
-      min-height: 16px;
+    .legend {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .legend span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--ink);
+      font-weight: 500;
+      min-height: 26px;
     }
 
     .modal-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(34, 26, 23, 0.46);
+      background: rgba(34, 24, 20, 0.52);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
       display: none;
       align-items: center;
       justify-content: center;
@@ -174,65 +321,147 @@
     }
     .modal-backdrop.open { display: flex; }
 
-    .modal {
+    .lock-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(34, 24, 20, 0.56);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 70;
+    }
+    .lock-backdrop.open { display: flex; }
+
+    .modal, .lock-modal {
       width: 100%;
-      max-width: 520px;
+      max-width: 560px;
       max-height: 90vh;
       overflow: auto;
-      background: var(--panel);
-      border-radius: 26px;
-      padding: 22px;
-      box-shadow: var(--shadow);
+      background: #fbf5f1;
+      border-radius: 28px;
+      padding: 24px;
+      box-shadow: 0 28px 70px rgba(28, 19, 16, 0.28);
+      border: 1px solid rgba(255, 255, 255, 0.8);
+      animation: modalIn 0.18s ease-out;
+    }
+    .lock-modal {
+      max-width: 420px;
+      text-align: center;
+    }
+    .lock-icon {
+      width: 56px;
+      height: 56px;
+      margin: 0 auto 12px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-size: 24px;
+      background: var(--accent-soft);
+      border: 1px solid rgba(183, 118, 103, 0.28);
+    }
+    .lock-countdown {
+      margin: 14px 0 18px;
+      padding: 14px 16px;
+      border-radius: 18px;
+      background: #ffffff;
       border: 1px solid var(--border);
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .lock-note {
+      margin: 0 0 18px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    @keyframes modalIn {
+      from { opacity: 0; transform: translateY(8px) scale(0.985); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
     }
     .modal-head {
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       justify-content: space-between;
       gap: 12px;
-      margin-bottom: 14px;
+      margin-bottom: 16px;
     }
     .modal-title {
-      font-size: 20px;
+      font-family: "Cormorant Garamond", Georgia, serif;
+      font-size: 30px;
       font-weight: 700;
+      line-height: 1.05;
       margin: 0;
+    }
+    .modal-sub {
+      margin-top: 4px;
+      font-size: 12px;
+      color: var(--muted);
     }
     .close-btn {
       width: 40px;
       height: 40px;
+      flex: 0 0 auto;
       border-radius: 50%;
       border: 1px solid var(--border);
-      background: #fff;
+      background: #ffffff;
+      color: var(--ink);
       font-size: 20px;
       cursor: pointer;
     }
 
-    .photo-box { margin-bottom: 14px; }
+    .photo-box {
+      margin-bottom: 16px;
+      border-radius: 20px;
+      overflow: hidden;
+      background: linear-gradient(110deg, #efe4dc 25%, #f8f1ec 45%, #efe4dc 65%);
+      background-size: 200% 100%;
+    }
+    .photo-box.loading {
+      min-height: 210px;
+      animation: shimmer 1.2s infinite linear;
+    }
+    @keyframes shimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
     .photo-box img {
       width: 100%;
-      max-height: 360px;
+      max-height: 390px;
       object-fit: cover;
-      border-radius: 18px;
       display: none;
-      background: #e6dad2;
+      vertical-align: top;
     }
     .photo-status {
       font-size: 13px;
       color: var(--muted);
-      margin-top: 6px;
+      padding: 0 2px;
+      margin-top: 8px;
     }
+    .photo-status:empty { display: none; }
 
+    .entry-card {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+    }
     .entry-text {
       white-space: pre-wrap;
-      line-height: 1.5;
+      line-height: 1.6;
       font-size: 15px;
-      margin: 10px 0 16px;
+      margin: 0;
     }
 
     audio {
       width: 100%;
-      margin: 8px 0 14px;
+      margin: 2px 0 14px;
       display: none;
+      border-radius: 999px;
     }
 
     .modal-actions {
@@ -243,46 +472,67 @@
 
     .editor {
       display: none;
-      margin-top: 14px;
-      padding-top: 14px;
-      border-top: 1px solid var(--border);
+      margin-top: 16px;
+      padding: 16px;
+      border-radius: 20px;
+      background: var(--card);
+      border: 1px solid var(--border);
     }
     .editor.open { display: block; }
     textarea {
       width: 100%;
-      min-height: 110px;
+      min-height: 112px;
       border-radius: 16px;
       border: 1px solid var(--border);
-      padding: 12px;
+      padding: 12px 14px;
       font: inherit;
-      background: #fff;
+      background: #ffffff;
       color: var(--ink);
       resize: vertical;
-      margin-bottom: 10px;
+      margin-bottom: 12px;
     }
     .field-row {
       display: flex;
       gap: 10px;
       align-items: center;
+      justify-content: space-between;
       flex-wrap: wrap;
       margin-bottom: 10px;
       font-size: 13px;
       color: var(--muted);
     }
+
+    @media (max-width: 560px) {
+      .shell { padding: 15px; border-radius: 24px; }
+      .weekdays, .days { gap: 5px; }
+      .day { border-radius: 13px; font-size: 14px; }
+      .actions-row { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
   <div class="wrap">
+    <header class="hero">
+      <div>
+        <h1 class="hero-title">Наш год вместе</h1>
+        <p class="hero-sub">Дневник моментов с облачной синхронизацией</p>
+      </div>
+      <div class="counters">
+        <div class="pill"><span class="pill-dot"></span><span id="days-together">С 02.01.2026</span></div>
+        <div class="pill" id="days-to-anniversary">До годовщины: —</div>
+      </div>
+    </header>
+
     <div class="topbar">
       <button class="btn" id="btn-home" type="button">← Начало</button>
       <button class="btn" id="btn-edit-mode" type="button">Редактировать</button>
     </div>
 
-    <div class="shell">
+    <main class="shell">
       <div class="month-bar">
-        <button class="btn" id="prev-month" type="button">&lt;</button>
+        <button class="btn nav-btn" id="prev-month" type="button" aria-label="Предыдущий месяц">&lt;</button>
         <div class="month-title" id="month-title">Январь 2026</div>
-        <button class="btn" id="next-month" type="button">&gt;</button>
+        <button class="btn nav-btn" id="next-month" type="button" aria-label="Следующий месяц">&gt;</button>
       </div>
 
       <div class="actions-row">
@@ -295,24 +545,35 @@
       </div>
       <div class="days" id="days-grid"></div>
 
-      <div class="legend">• Фото — Аудио ♥ 2 января</div>
-      <div class="status-bar" id="sync-status"></div>
-    </div>
+      <div class="footer-meta">
+        <div class="legend">
+          <span><i class="dot"></i> Фото</span>
+          <span><i class="dot audio"></i> Аудио</span>
+          <span>♥ 2 января</span>
+        </div>
+        <div class="status-pill" id="sync-status">Готово</div>
+      </div>
+    </main>
   </div>
 
   <div class="modal-backdrop" id="modal-backdrop" aria-hidden="true">
     <div class="modal" role="dialog" aria-modal="true">
       <div class="modal-head">
-        <h2 class="modal-title" id="modal-title">2026-01-01</h2>
+        <div>
+          <h2 class="modal-title" id="modal-title">2026-01-01</h2>
+          <div class="modal-sub" id="modal-subtitle"></div>
+        </div>
         <button class="close-btn" id="modal-close" type="button" aria-label="Закрыть">×</button>
       </div>
 
-      <div class="photo-box">
+      <div class="photo-box" id="photo-box">
         <img id="modal-photo" alt="Фото дня" referrerpolicy="no-referrer" />
-        <div class="photo-status" id="modal-photo-status"></div>
       </div>
+      <div class="photo-status" id="modal-photo-status"></div>
 
-      <div class="entry-text" id="modal-text">Пока нет записи.</div>
+      <div class="entry-card">
+        <p class="entry-text" id="modal-text">Пока нет записи.</p>
+      </div>
       <audio id="modal-audio" controls preload="none"></audio>
 
       <div class="modal-actions">
@@ -338,10 +599,22 @@
     </div>
   </div>
 
+  <div class="lock-backdrop" id="lock-backdrop" aria-hidden="true">
+    <div class="lock-modal" role="dialog" aria-modal="true" aria-labelledby="lock-title">
+      <div class="lock-icon" aria-hidden="true">🔒</div>
+      <h2 class="modal-title" id="lock-title">Дата ещё закрыта</h2>
+      <div class="modal-sub" id="lock-date-label"></div>
+      <div class="lock-countdown" id="lock-countdown">Дата откроется через ...</div>
+      <p class="lock-note">Отсчёт ведётся по календарю и московскому времени (МСК, UTC+3).</p>
+      <button class="btn primary" id="lock-close" type="button">Понятно</button>
+    </div>
+  </div>
+
   <script>
     const API_BASE = 'https://our-year-api.yuriy-borodavin.workers.dev';
     const IDB_NAME = 'our_year_media_db';
     const IDB_STORE = 'media';
+    const MSK_OFFSET_MS = 3 * 60 * 60 * 1000;
 
     const MONTHS = [
       'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
@@ -353,6 +626,8 @@
     let onlyFavs = false;
     let editMode = false;
     let activeDayKey = null;
+    let lockedDayKey = null;
+    let lockTimerId = null;
     let state = {};
     let activeBlobUrl = null;
     let activeAudioUrl = null;
@@ -364,12 +639,18 @@
 
     const backdrop = document.getElementById('modal-backdrop');
     const modalTitle = document.getElementById('modal-title');
+    const modalSubtitle = document.getElementById('modal-subtitle');
+    const photoBox = document.getElementById('photo-box');
     const modalPhoto = document.getElementById('modal-photo');
     const modalPhotoStatus = document.getElementById('modal-photo-status');
     const modalText = document.getElementById('modal-text');
     const modalAudio = document.getElementById('modal-audio');
     const btnFav = document.getElementById('btn-fav');
     const btnEditDay = document.getElementById('btn-edit-day');
+
+    const lockBackdrop = document.getElementById('lock-backdrop');
+    const lockDateLabel = document.getElementById('lock-date-label');
+    const lockCountdown = document.getElementById('lock-countdown');
 
     const editor = document.getElementById('editor');
     const editorText = document.getElementById('editor-text');
@@ -378,6 +659,102 @@
 
     function pad(n) { return String(n).padStart(2, '0'); }
     function makeDayKey(y, m, d) { return `${y}-${pad(m + 1)}-${pad(d)}`; }
+
+    function getMskUnlockUtcMs(dayKey) {
+      const [y, m, d] = dayKey.split('-').map(Number);
+      // 00:00:00 МСК соответствует 21:00:00 UTC предыдущего дня
+      return Date.UTC(y, m - 1, d, 0, 0, 0, 0) - MSK_OFFSET_MS;
+    }
+
+    function isDayLocked(dayKey) {
+      return Date.now() < getMskUnlockUtcMs(dayKey);
+    }
+
+    function pluralRu(n, one, few, many) {
+      const mod10 = n % 10;
+      const mod100 = n % 100;
+      if (mod10 === 1 && mod100 !== 11) return one;
+      if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return few;
+      return many;
+    }
+
+    function formatRemainingUntilUnlock(dayKey) {
+      const diffMs = getMskUnlockUtcMs(dayKey) - Date.now();
+      if (diffMs <= 0) return null;
+
+      const totalSeconds = Math.floor(diffMs / 1000);
+      const days = Math.floor(totalSeconds / 86400);
+      const hours = Math.floor((totalSeconds % 86400) / 3600);
+      const minutes = Math.floor((totalSeconds % 3600) / 60);
+      const seconds = totalSeconds % 60;
+
+      const parts = [];
+      if (days > 0) parts.push(`${days} ${pluralRu(days, 'день', 'дня', 'дней')}`);
+      if (hours > 0 || days > 0) parts.push(`${hours} ${pluralRu(hours, 'час', 'часа', 'часов')}`);
+      parts.push(`${minutes} ${pluralRu(minutes, 'минуту', 'минуты', 'минут')}`);
+      if (days === 0) parts.push(`${seconds} ${pluralRu(seconds, 'секунду', 'секунды', 'секунд')}`);
+      return parts.join(' ');
+    }
+
+    function updateLockModal() {
+      if (!lockedDayKey) return;
+      const remaining = formatRemainingUntilUnlock(lockedDayKey);
+      if (!remaining) {
+        const unlockedKey = lockedDayKey;
+        closeLockModal();
+        renderCalendar();
+        openDayModal(unlockedKey);
+        return;
+      }
+      lockCountdown.textContent = `Дата откроется через ${remaining}`;
+    }
+
+    function openLockModal(dayKey) {
+      lockedDayKey = dayKey;
+      lockDateLabel.textContent = `${formatRussianDate(dayKey)} (${dayKey}) · откроется в 00:00 МСК`;
+      updateLockModal();
+      lockBackdrop.classList.add('open');
+      lockBackdrop.setAttribute('aria-hidden', 'false');
+
+      if (lockTimerId) clearInterval(lockTimerId);
+      lockTimerId = setInterval(updateLockModal, 1000);
+    }
+
+    function closeLockModal() {
+      lockedDayKey = null;
+      if (lockTimerId) {
+        clearInterval(lockTimerId);
+        lockTimerId = null;
+      }
+      lockBackdrop.classList.remove('open');
+      lockBackdrop.setAttribute('aria-hidden', 'true');
+    }
+
+    function formatRussianDate(dayKey) {
+      const [y, m, d] = dayKey.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d));
+      return dt.toLocaleDateString('ru-RU', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'UTC',
+      });
+    }
+
+    function updateRelationshipCounters() {
+      const start = Date.UTC(2026, 0, 2);
+      const anniversary = Date.UTC(2027, 0, 2);
+      const nowMsk = new Date(Date.now() + MSK_OFFSET_MS);
+      const today = Date.UTC(nowMsk.getUTCFullYear(), nowMsk.getUTCMonth(), nowMsk.getUTCDate());
+
+      const dayMs = 86400000;
+      const daysTogether = Math.max(0, Math.floor((today - start) / dayMs) + 1);
+      const daysLeft = Math.ceil((anniversary - today) / dayMs);
+
+      document.getElementById('days-together').textContent = `Вместе: ${daysTogether} дн.`;
+      document.getElementById('days-to-anniversary').textContent =
+        daysLeft > 0 ? `До 02.01.2027: ${daysLeft} дн.` : 'Первая годовщина!';
+    }
 
     function getDayVersion(dayKey, overrideVersion = '') {
       if (overrideVersion) return String(overrideVersion);
@@ -539,6 +916,8 @@
       modalPhoto.onerror = null;
       modalPhoto.onload = null;
       modalPhoto.style.display = 'none';
+      photoBox.style.display = 'block';
+      photoBox.classList.add('loading');
       modalPhotoStatus.textContent = 'Загрузка фото...';
 
       const directUrl = getMediaUrl(dayKey, 'photo', version, 'direct=1');
@@ -561,6 +940,7 @@
           });
 
           if (decodedOk) {
+            photoBox.classList.remove('loading');
             modalPhotoStatus.textContent = '';
             modalPhoto.style.display = 'block';
             return;
@@ -569,10 +949,13 @@
       } catch (_) {}
 
       modalPhoto.onload = () => {
+        photoBox.classList.remove('loading');
         modalPhotoStatus.textContent = '';
         modalPhoto.style.display = 'block';
       };
       modalPhoto.onerror = () => {
+        photoBox.classList.remove('loading');
+        photoBox.style.display = 'none';
         modalPhoto.style.display = 'none';
         modalPhotoStatus.textContent = 'Ошибка декодирования фото.';
       };
@@ -628,9 +1011,9 @@
         if (data && typeof data === 'object') {
           state = data;
         }
-        syncStatus.textContent = 'Синхронизировано с облаком';
+        syncStatus.textContent = 'Синхронизировано';
       } catch (err) {
-        syncStatus.textContent = `Офлайн / ошибка сети: ${err.message}`;
+        syncStatus.textContent = `Офлайн: ${err.message}`;
       }
       renderCalendar();
     }
@@ -648,9 +1031,9 @@
           credentials: 'omit',
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        syncStatus.textContent = 'Сохранено в облако';
+        syncStatus.textContent = 'Сохранено';
       } catch (err) {
-        syncStatus.textContent = `Ошибка сохранения: ${err.message}`;
+        syncStatus.textContent = `Ошибка: ${err.message}`;
       }
     }
 
@@ -701,6 +1084,7 @@
       for (let d = 1; d <= daysInMonth; d++) {
         const key = makeDayKey(currentYear, currentMonth, d);
         const entry = state[key];
+        const locked = isDayLocked(key);
         const hasAny = Boolean(entry && (entry.text || entry.hasPhoto || entry.hasAudio || entry.fav));
 
         if (onlyFavs && !(entry && entry.fav)) {
@@ -712,21 +1096,44 @@
 
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = `day${hasAny ? ' has-entry' : ''}`;
-        btn.innerHTML = `<span>${d}</span><span class="dots">${
-          entry?.hasPhoto ? '<span class="dot"></span>' : ''
-        }${entry?.hasAudio ? '<span class="dot audio"></span>' : ''}</span>`;
-        btn.addEventListener('click', () => openDayModal(key));
+        const classes = ['day'];
+        if (hasAny) classes.push('has-entry');
+        if (currentMonth === 0 && d === 2) classes.push('milestone');
+        if (entry?.fav) classes.push('is-fav');
+        if (locked) classes.push('locked');
+        btn.className = classes.join(' ');
+        if (locked) {
+          btn.setAttribute('aria-label', `${key}, дата ещё закрыта`);
+        }
+
+        const lockBadge = locked ? '<span class="lock-badge" aria-hidden="true">🔒</span>' : '';
+        const dotsHtml = !locked
+          ? `<span class="dots">${entry?.hasPhoto ? '<span class="dot"></span>' : ''}${entry?.hasAudio ? '<span class="dot audio"></span>' : ''}</span>`
+          : '';
+        btn.innerHTML = `${lockBadge}<span>${d}</span>${dotsHtml}`;
+        btn.addEventListener('click', () => {
+          if (isDayLocked(key)) {
+            openLockModal(key);
+            return;
+          }
+          openDayModal(key);
+        });
         daysGrid.appendChild(btn);
       }
     }
 
     async function openDayModal(dayKey) {
+      if (isDayLocked(dayKey)) {
+        openLockModal(dayKey);
+        return;
+      }
+
       activeDayKey = dayKey;
       const entry = state[dayKey] || { text: '', fav: false, hasPhoto: false, hasAudio: false, updatedAt: 'v1' };
       const version = getDayVersion(dayKey, entry.updatedAt);
 
-      modalTitle.textContent = dayKey;
+      modalTitle.textContent = formatRussianDate(dayKey);
+      modalSubtitle.textContent = dayKey;
       modalText.textContent = entry.text ? entry.text : 'Пока нет записи.';
       btnFav.textContent = entry.fav ? '♥ В избранном' : '☆ В избранное';
       editorText.value = entry.text || '';
@@ -741,6 +1148,8 @@
         await renderModalPhoto(dayKey, version);
       } else {
         cleanupMediaUrls();
+        photoBox.classList.remove('loading');
+        photoBox.style.display = 'none';
         modalPhoto.removeAttribute('src');
         modalPhoto.style.display = 'none';
         modalPhotoStatus.textContent = '';
@@ -789,6 +1198,7 @@
 
     document.getElementById('btn-random').addEventListener('click', () => {
       const keys = Object.keys(state).filter((k) => {
+        if (isDayLocked(k)) return false;
         const e = state[k];
         return e && (e.text || e.hasPhoto || e.hasAudio);
       });
@@ -803,6 +1213,9 @@
 
     document.getElementById('modal-close').addEventListener('click', closeModal);
     backdrop.addEventListener('click', (e) => { if (e.target === backdrop) closeModal(); });
+
+    document.getElementById('lock-close').addEventListener('click', closeLockModal);
+    lockBackdrop.addEventListener('click', (e) => { if (e.target === lockBackdrop) closeLockModal(); });
 
     btnFav.addEventListener('click', async () => {
       if (!activeDayKey) return;
@@ -874,9 +1287,9 @@
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
 
+    updateRelationshipCounters();
+    setInterval(updateRelationshipCounters, 60000);
     fetchState();
   </script>
 </body>
 </html>
-
-```

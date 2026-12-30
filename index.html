@@ -163,6 +163,7 @@
       padding: 16px;
       box-shadow: var(--shadow-sm);
       overflow: hidden;
+      touch-action: pan-y;
     }
 
     .weekdays {
@@ -180,6 +181,7 @@
       grid-template-columns: repeat(7, 1fr);
       gap: 8px;
       transition: opacity 0.24s var(--ease), transform 0.24s var(--ease);
+      will-change: transform, opacity;
     }
 
     .grid.is-switching {
@@ -262,8 +264,20 @@
       color: var(--muted);
       display: flex;
       justify-content: space-between;
+      align-items: center;
       gap: 12px;
       flex-wrap: wrap;
+    }
+
+    .sync-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn-mini {
+      padding: 4px 10px;
+      font-size: 12px;
     }
 
     /* Модальные окна */
@@ -299,6 +313,7 @@
       box-shadow: var(--shadow-md);
       transform: translateY(12px) scale(0.98);
       transition: transform 0.28s var(--ease);
+      touch-action: pan-y;
     }
 
     .backdrop.open .modal {
@@ -450,14 +465,17 @@
       </div>
     </nav>
 
-    <main class="calendar-shell">
+    <main class="calendar-shell" id="calendar-shell">
       <div class="weekdays">
         <div>Пн</div><div>Вт</div><div>Ср</div><div>Чт</div><div>Пт</div><div>Сб</div><div>Вс</div>
       </div>
       <div class="grid" id="calendar-grid"></div>
       <div class="sync-status">
         <span id="sync-state">Локальный кэш готов</span>
-        <span id="msk-clock"></span>
+        <div class="sync-actions">
+          <button class="btn-mini" id="btn-sync" type="button">Синхронизировать</button>
+          <span id="msk-clock"></span>
+        </div>
       </div>
     </main>
   </div>
@@ -512,10 +530,29 @@
 
   <script>
     (() => {
-      // Настройки (подставьте свой URL воркера при необходимости)
-      const API_BASE = window.JOURNAL_API_BASE || "";
+      // Подставьте адрес вашего Cloudflare Worker сюда при необходимости
+      const DEFAULT_API_BASE = "";
       const MSK_OFFSET_MS = 3 * 60 * 60 * 1000;
       const START_KEY = "2026-01-02";
+
+      function resolveApiBase() {
+        const params = new URLSearchParams(location.search);
+        const fromQuery = (params.get("api") || "").trim();
+        if (fromQuery) {
+          try { localStorage.setItem("journal_api_base", fromQuery); } catch {}
+          return fromQuery.replace(/\/+$/, "");
+        }
+        if (window.JOURNAL_API_BASE) {
+          return String(window.JOURNAL_API_BASE).trim().replace(/\/+$/, "");
+        }
+        try {
+          const saved = (localStorage.getItem("journal_api_base") || "").trim();
+          if (saved) return saved.replace(/\/+$/, "");
+        } catch {}
+        return DEFAULT_API_BASE.replace(/\/+$/, "");
+      }
+
+      const API_BASE = resolveApiBase();
 
       const MONTHS_RU = [
         "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
@@ -567,19 +604,23 @@
         return toKey(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
       }
 
-      // --- IndexedDB кэш ---
+      // --- IndexedDB кэш + очередь синхронизации ---
       const DB_NAME = "our_year_journal_db";
-      const STORE = "entries";
+      const STORE_ENTRIES = "entries";
+      const STORE_QUEUE = "sync_queue";
       let dbPromise = null;
 
       function openDb() {
         if (dbPromise) return dbPromise;
         dbPromise = new Promise((resolve, reject) => {
-          const req = indexedDB.open(DB_NAME, 1);
+          const req = indexedDB.open(DB_NAME, 2);
           req.onupgradeneeded = () => {
             const db = req.result;
-            if (!db.objectStoreNames.contains(STORE)) {
-              db.createObjectStore(STORE, { keyPath: "date" });
+            if (!db.objectStoreNames.contains(STORE_ENTRIES)) {
+              db.createObjectStore(STORE_ENTRIES, { keyPath: "date" });
+            }
+            if (!db.objectStoreNames.contains(STORE_QUEUE)) {
+              db.createObjectStore(STORE_QUEUE, { keyPath: "date" });
             }
           };
           req.onsuccess = () => resolve(req.result);
@@ -588,21 +629,31 @@
         return dbPromise;
       }
 
-      async function idbGetAll() {
+      async function idbGetAll(storeName = STORE_ENTRIES) {
         const db = await openDb();
         return new Promise((resolve, reject) => {
-          const tx = db.transaction(STORE, "readonly");
-          const req = tx.objectStore(STORE).getAll();
+          const tx = db.transaction(storeName, "readonly");
+          const req = tx.objectStore(storeName).getAll();
           req.onsuccess = () => resolve(req.result || []);
           req.onerror = () => reject(req.error);
         });
       }
 
-      async function idbPut(record) {
+      async function idbPut(record, storeName = STORE_ENTRIES) {
         const db = await openDb();
         return new Promise((resolve, reject) => {
-          const tx = db.transaction(STORE, "readwrite");
-          tx.objectStore(STORE).put(record);
+          const tx = db.transaction(storeName, "readwrite");
+          tx.objectStore(storeName).put(record);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      }
+
+      async function idbDelete(key, storeName = STORE_QUEUE) {
+        const db = await openDb();
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(storeName, "readwrite");
+          tx.objectStore(storeName).delete(key);
           tx.oncomplete = () => resolve();
           tx.onerror = () => reject(tx.error);
         });
@@ -612,12 +663,14 @@
       const initialMsk = nowMskParts();
       let viewYear = initialMsk.year;
       let viewMonth = initialMsk.month;
-      let entries = {}; // dateKey -> { date, text, fav, updatedAt, photoBlob, audioBlob, photoUrl, audioUrl }
+      let entries = {};
       let activeKey = null;
       let lockKey = null;
       let lockTimer = null;
+      let isSyncing = false;
 
       const elGrid = document.getElementById("calendar-grid");
+      const elShell = document.getElementById("calendar-shell");
       const elMonthLabel = document.getElementById("month-label");
       const elBtnToday = document.getElementById("btn-today");
       const elTogether = document.getElementById("together-counter");
@@ -626,9 +679,10 @@
       const elMskClock = document.getElementById("msk-clock");
 
       const dayBackdrop = document.getElementById("day-backdrop");
+      const dayModal = document.getElementById("day-modal");
       const lockBackdrop = document.getElementById("lock-backdrop");
 
-      // --- Счётчики (включая автопереключение годовщин 2027 -> 2028 -> ...) ---
+      // --- Счётчики (автопереключение годовщин 2027 -> 2028 -> ...) ---
       function updateCounters() {
         const nowMs = Date.now();
         const startMs = mskMidnightUtcMs(2026, 0, 2);
@@ -669,7 +723,7 @@
           elBtnToday.style.display = isCurrentMonth ? "none" : "inline-flex";
 
           const firstDay = new Date(Date.UTC(viewYear, viewMonth, 1)).getUTCDay();
-          const offset = (firstDay + 6) % 7; // Пн = 0
+          const offset = (firstDay + 6) % 7;
           const daysInMonth = new Date(Date.UTC(viewYear, viewMonth + 1, 0)).getUTCDate();
 
           const frag = document.createDocumentFragment();
@@ -729,7 +783,14 @@
         }, 140);
       }
 
-      // --- Модалка замка (без нижней фразы про отсчёт) ---
+      function stepMonth(delta) {
+        viewMonth += delta;
+        if (viewMonth < 0) { viewMonth = 11; viewYear -= 1; }
+        else if (viewMonth > 11) { viewMonth = 0; viewYear += 1; }
+        renderCalendar(true);
+      }
+
+      // --- Модалка замка ---
       function renderLockCountdown() {
         if (!lockKey) return;
         const p = parseKey(lockKey);
@@ -767,7 +828,7 @@
       // --- Модалка дня ---
       function resolveMediaSrc(blob, url) {
         if (blob instanceof Blob && blob.size > 0) return URL.createObjectURL(blob);
-        if (url && !url.startsWith("blob:")) return url;
+        if (url && !String(url).startsWith("blob:")) return url;
         return "";
       }
 
@@ -777,8 +838,7 @@
         const p = parseKey(key);
         const rec = entries[key] || { date: key, text: "", fav: false, updatedAt: 0 };
 
-        const modal = document.getElementById("day-modal");
-        modal.scrollTop = 0;
+        dayModal.scrollTop = 0;
 
         document.getElementById("day-title").textContent = `${p.day} ${MONTHS_GEN[p.month]} ${p.year} г.`;
         document.getElementById("day-text").textContent = rec.text || "Записи за этот день пока нет.";
@@ -794,9 +854,7 @@
         if (photoSrc) {
           photoWrap.style.display = "block";
           photoImg.onload = () => photoImg.classList.add("loaded");
-          photoImg.onerror = () => {
-            photoWrap.style.display = "none";
-          };
+          photoImg.onerror = () => { photoWrap.style.display = "none"; };
           photoImg.src = photoSrc;
         } else {
           photoWrap.style.display = "none";
@@ -826,7 +884,148 @@
         dayBackdrop.setAttribute("aria-hidden", "true");
       }
 
-      // --- Сохранение и синхронизация ---
+      // --- Облачная синхронизация ---
+      function normalizeRemoteList(payload) {
+        if (Array.isArray(payload)) return payload;
+        if (payload && Array.isArray(payload.entries)) return payload.entries;
+        if (payload && Array.isArray(payload.data)) return payload.data;
+        if (payload && typeof payload === "object") {
+          return Object.entries(payload).map(([date, val]) => ({ date, ...(val || {}) }));
+        }
+        return [];
+      }
+
+      async function pushEntryToCloud(record) {
+        if (!API_BASE) return false;
+        const fd = new FormData();
+        fd.append("date", record.date);
+        fd.append("text", record.text || "");
+        fd.append("fav", record.fav ? "1" : "0");
+        fd.append("updatedAt", String(record.updatedAt || Date.now()));
+        if (record.photoBlob instanceof Blob && record.photoBlob.size > 0) {
+          fd.append("photo", record.photoBlob, `${record.date}.jpg`);
+        }
+        if (record.audioBlob instanceof Blob && record.audioBlob.size > 0) {
+          fd.append("audio", record.audioBlob, `${record.date}.webm`);
+        }
+        const res = await fetch(`${API_BASE}/api/entry`, {
+          method: "POST",
+          body: fd,
+          cache: "no-store"
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        try {
+          const json = await res.json();
+          if (json && typeof json === "object") {
+            if (json.photoUrl && !String(json.photoUrl).startsWith("blob:")) record.photoUrl = json.photoUrl;
+            if (json.audioUrl && !String(json.audioUrl).startsWith("blob:")) record.audioUrl = json.audioUrl;
+          }
+        } catch {}
+        return true;
+      }
+
+      async function flushQueue() {
+        if (!API_BASE) return;
+        const queue = await idbGetAll(STORE_QUEUE);
+        if (!queue.length) return;
+        queue.sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0));
+        for (const item of queue) {
+          const current = entries[item.date] || item;
+          try {
+            await pushEntryToCloud(current);
+            await idbPut(current, STORE_ENTRIES);
+            await idbDelete(item.date, STORE_QUEUE);
+          } catch {
+            break;
+          }
+        }
+      }
+
+      async function syncFromCloud(manual = false) {
+        if (!API_BASE) {
+          elSyncState.textContent = "Облако не задано (?api=URL)";
+          return;
+        }
+        if (isSyncing) return;
+        isSyncing = true;
+        if (manual) elSyncState.textContent = "Синхронизация…";
+
+        try {
+          await flushQueue();
+          const res = await fetch(`${API_BASE}/api/entries`, { cache: "no-store" });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const raw = await res.json();
+          const list = normalizeRemoteList(raw);
+
+          for (const remote of list) {
+            if (!remote || !remote.date) continue;
+            const local = entries[remote.date];
+            const remoteTs = Number(remote.updatedAt || remote.updated_at || 0);
+            const localTs = Number((local && local.updatedAt) || 0);
+
+            const cleanPhotoUrl = remote.photoUrl && !String(remote.photoUrl).startsWith("blob:")
+              ? remote.photoUrl
+              : (local ? local.photoUrl : "");
+            const cleanAudioUrl = remote.audioUrl && !String(remote.audioUrl).startsWith("blob:")
+              ? remote.audioUrl
+              : (local ? local.audioUrl : "");
+
+            if (!local || remoteTs >= localTs) {
+              const merged = {
+                date: remote.date,
+                text: remote.text ?? (local ? local.text : ""),
+                fav: Boolean(remote.fav),
+                updatedAt: Math.max(remoteTs, localTs),
+                photoUrl: cleanPhotoUrl || "",
+                audioUrl: cleanAudioUrl || "",
+                photoBlob: local ? local.photoBlob : null,
+                audioBlob: local ? local.audioBlob : null
+              };
+              entries[remote.date] = merged;
+              await idbPut(merged, STORE_ENTRIES);
+            }
+          }
+
+          const pending = await idbGetAll(STORE_QUEUE);
+          elSyncState.textContent = pending.length
+            ? `Ожидают отправки: ${pending.length}`
+            : "Синхронизировано с облаком";
+          renderCalendar(false);
+          if (activeKey && dayBackdrop.classList.contains("open")) {
+            openDayModal(activeKey);
+          }
+        } catch {
+          const pending = await idbGetAll(STORE_QUEUE);
+          elSyncState.textContent = pending.length
+            ? `Офлайн: в очереди ${pending.length}`
+            : "Облако недоступно — локальный кэш";
+        } finally {
+          isSyncing = false;
+        }
+      }
+
+      async function persistRecord(updated) {
+        entries[updated.date] = updated;
+        await idbPut(updated, STORE_ENTRIES);
+        await idbPut({ date: updated.date, updatedAt: updated.updatedAt }, STORE_QUEUE);
+        renderCalendar(false);
+
+        if (!API_BASE) {
+          elSyncState.textContent = "Сохранено локально (укажите API_BASE)";
+          return;
+        }
+
+        try {
+          elSyncState.textContent = "Сохранение в облаке…";
+          await pushEntryToCloud(updated);
+          await idbPut(updated, STORE_ENTRIES);
+          await idbDelete(updated.date, STORE_QUEUE);
+          elSyncState.textContent = "Сохранено в облаке";
+        } catch {
+          elSyncState.textContent = "Офлайн: сохранено, отправится позже";
+        }
+      }
+
       async function saveCurrentEntry() {
         if (!activeKey) return;
         const prev = entries[activeKey] || { date: activeKey, fav: false };
@@ -843,58 +1042,45 @@
           updatedAt: Date.now()
         };
 
-        entries[activeKey] = updated;
-        await idbPut(updated);
-        renderCalendar(false);
+        await persistRecord(updated);
+        document.getElementById("edit-photo").value = "";
+        document.getElementById("edit-audio").value = "";
         openDayModal(activeKey);
-
-        if (API_BASE) {
-          try {
-            elSyncState.textContent = "Синхронизация…";
-            const fd = new FormData();
-            fd.append("date", updated.date);
-            fd.append("text", updated.text);
-            fd.append("fav", updated.fav ? "1" : "0");
-            fd.append("updatedAt", String(updated.updatedAt));
-            if (updated.photoBlob instanceof Blob) fd.append("photo", updated.photoBlob);
-            if (updated.audioBlob instanceof Blob) fd.append("audio", updated.audioBlob);
-            const res = await fetch(`${API_BASE}/api/entry`, { method: "POST", body: fd });
-            elSyncState.textContent = res.ok ? "Сохранено в облаке" : "Сохранено локально";
-          } catch {
-            elSyncState.textContent = "Офлайн: сохранено в кэше";
-          }
-        }
       }
 
-      async function syncFromCloud() {
-        if (!API_BASE) return;
-        try {
-          const res = await fetch(`${API_BASE}/api/entries`);
-          if (!res.ok) return;
-          const list = await res.json();
-          for (const remote of list) {
-            const local = entries[remote.date];
-            if (!local || (remote.updatedAt || 0) > (local.updatedAt || 0)) {
-              const merged = {
-                date: remote.date,
-                text: remote.text || "",
-                fav: Boolean(remote.fav),
-                updatedAt: remote.updatedAt || 0,
-                photoUrl: remote.photoUrl || "",
-                audioUrl: remote.audioUrl || "",
-                photoBlob: local ? local.photoBlob : null,
-                audioBlob: local ? local.audioBlob : null
-              };
-              entries[remote.date] = merged;
-              await idbPut(merged);
-            }
-          }
-          elSyncState.textContent = "Синхронизировано с облаком";
-          renderCalendar(false);
-        } catch {
-          elSyncState.textContent = "Облако недоступно — используется кэш";
-        }
+      // --- Жесты свайпа ---
+      function attachSwipe(element, threshold, onSwipeLeft, onSwipeRight, shouldIgnore) {
+        let startX = 0;
+        let startY = 0;
+        let tracking = false;
+
+        element.addEventListener("touchstart", (e) => {
+          if (e.touches.length !== 1) return;
+          if (shouldIgnore && shouldIgnore(e)) return;
+          startX = e.touches[0].clientX;
+          startY = e.touches[0].clientY;
+          tracking = true;
+        }, { passive: true });
+
+        element.addEventListener("touchend", (e) => {
+          if (!tracking || e.changedTouches.length !== 1) return;
+          tracking = false;
+          const dx = e.changedTouches[0].clientX - startX;
+          const dy = e.changedTouches[0].clientY - startY;
+          if (Math.abs(dx) < threshold || Math.abs(dx) < Math.abs(dy) * 1.25) return;
+          if (dx < 0) onSwipeLeft();
+          else onSwipeRight();
+        }, { passive: true });
       }
+
+      attachSwipe(elShell, 55, () => stepMonth(1), () => stepMonth(-1));
+      attachSwipe(
+        dayModal,
+        65,
+        () => { if (activeKey) openDayModal(shiftKey(activeKey, 1)); },
+        () => { if (activeKey) openDayModal(shiftKey(activeKey, -1)); },
+        () => document.getElementById("day-editor").classList.contains("open")
+      );
 
       // --- Обработчики ---
       document.getElementById("btn-start").addEventListener("click", () => {
@@ -911,17 +1097,9 @@
         renderCalendar(true);
       });
 
-      document.getElementById("btn-prev").addEventListener("click", () => {
-        viewMonth -= 1;
-        if (viewMonth < 0) { viewMonth = 11; viewYear -= 1; }
-        renderCalendar(true);
-      });
-
-      document.getElementById("btn-next").addEventListener("click", () => {
-        viewMonth += 1;
-        if (viewMonth > 11) { viewMonth = 0; viewYear += 1; }
-        renderCalendar(true);
-      });
+      document.getElementById("btn-prev").addEventListener("click", () => stepMonth(-1));
+      document.getElementById("btn-next").addEventListener("click", () => stepMonth(1));
+      document.getElementById("btn-sync").addEventListener("click", () => syncFromCloud(true));
 
       document.getElementById("day-close").addEventListener("click", closeDayModal);
       dayBackdrop.addEventListener("click", (e) => { if (e.target === dayBackdrop) closeDayModal(); });
@@ -946,12 +1124,9 @@
 
       document.getElementById("toggle-fav").addEventListener("click", async () => {
         if (!activeKey) return;
-        const rec = entries[activeKey] || { date: activeKey, text: "", fav: false };
-        rec.fav = !rec.fav;
-        rec.updatedAt = Date.now();
-        entries[activeKey] = rec;
-        await idbPut(rec);
-        renderCalendar(false);
+        const prev = entries[activeKey] || { date: activeKey, text: "", fav: false };
+        const updated = { ...prev, fav: !prev.fav, updatedAt: Date.now() };
+        await persistRecord(updated);
         openDayModal(activeKey);
       });
 
@@ -966,10 +1141,19 @@
         }
       });
 
+      window.addEventListener("online", () => syncFromCloud(true));
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") {
+          updateCounters();
+          renderCalendar(false);
+          syncFromCloud(false);
+        }
+      });
+
       // --- Инициализация ---
       (async () => {
         try {
-          const cached = await idbGetAll();
+          const cached = await idbGetAll(STORE_ENTRIES);
           for (const rec of cached) entries[rec.date] = rec;
         } catch {
           elSyncState.textContent = "IndexedDB недоступен";
@@ -977,7 +1161,8 @@
         updateCounters();
         setInterval(updateCounters, 1000);
         renderCalendar(false);
-        syncFromCloud();
+        await syncFromCloud(false);
+        setInterval(() => syncFromCloud(false), 60000);
       })();
     })();
   </script>

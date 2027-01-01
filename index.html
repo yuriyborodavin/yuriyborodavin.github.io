@@ -45,6 +45,7 @@
       font-variant-numeric: lining-nums tabular-nums;
       -webkit-font-smoothing: antialiased;
       -webkit-tap-highlight-color: transparent;
+      overflow-x: hidden;
     }
 
     button, input, textarea {
@@ -163,6 +164,8 @@
     }
 
     .calendar-shell {
+      width: 100%;
+      min-width: 0;
       background: rgba(251, 247, 244, 0.86);
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
@@ -176,7 +179,7 @@
 
     .weekdays {
       display: grid;
-      grid-template-columns: repeat(7, 1fr);
+      grid-template-columns: repeat(7, minmax(0, 1fr));
       gap: 8px;
       margin-bottom: 8px;
       color: var(--muted);
@@ -187,7 +190,7 @@
 
     .grid {
       display: grid;
-      grid-template-columns: repeat(7, 1fr);
+      grid-template-columns: repeat(7, minmax(0, 1fr));
       gap: 8px;
       transition: opacity 0.22s var(--ease), transform 0.22s var(--ease);
       will-change: transform, opacity;
@@ -200,6 +203,7 @@
 
     .day {
       position: relative;
+      min-width: 0;
       aspect-ratio: 1 / 1;
       padding: 10px;
       border-radius: var(--radius-md);
@@ -471,7 +475,9 @@
     }
 
     @media (max-width: 640px) {
-      .grid { gap: 5px; }
+      .app { padding: 20px 14px 52px; }
+      .calendar-shell { padding: 14px; }
+      .weekdays, .grid { gap: 5px; }
       .day { padding: 7px; border-radius: 12px; }
       .day-num { font-size: 14px; }
       .today-tag { display: none; }

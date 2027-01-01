@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#d8c8be" />
   <link rel="manifest" href="./manifest.webmanifest" />
-  <title>Катена и Юша</title>
+  <title>Наш год вместе</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Lora:ital,wght@0,500;0,600;1,400&display=swap" rel="stylesheet" />
@@ -30,7 +30,10 @@
       --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
 
-    * { box-sizing: border-box; }
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
 
     html, body {
       margin: 0;
@@ -41,11 +44,13 @@
       font-family: var(--font-sans);
       font-variant-numeric: lining-nums tabular-nums;
       -webkit-font-smoothing: antialiased;
+      -webkit-tap-highlight-color: transparent;
     }
 
     button, input, textarea {
       font: inherit;
       color: inherit;
+      -webkit-tap-highlight-color: transparent;
     }
 
     button {
@@ -165,6 +170,8 @@
       box-shadow: var(--shadow-md);
       overflow: hidden;
       touch-action: pan-y;
+      user-select: none;
+      -webkit-user-select: none;
     }
 
     .weekdays {
@@ -203,12 +210,20 @@
       flex-direction: column;
       justify-content: space-between;
       transition: transform 0.22s var(--ease), box-shadow 0.22s var(--ease), border-color 0.22s var(--ease);
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
     }
 
     .day:hover:not(.empty) {
       transform: translateY(-2px);
       box-shadow: var(--shadow-sm);
       border-color: rgba(184, 124, 110, 0.45);
+    }
+
+    .day:active:not(.empty) {
+      transform: scale(0.97);
+      background: rgba(184, 124, 110, 0.14);
     }
 
     .day.empty {
@@ -467,8 +482,8 @@
   <div class="app">
     <header class="header">
       <div>
-        <h1 class="title">Катена и Юша</h1>
-        <p class="subtitle">Дневник моментов</p>
+        <h1 class="title">Наш год вместе</h1>
+        <p class="subtitle">Дневник моментов с облачной синхронизацией</p>
       </div>
       <div class="counters">
         <div class="pill"><span class="dot"></span><span id="together-counter">Вместе: …</span></div>

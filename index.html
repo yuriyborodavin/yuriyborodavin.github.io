@@ -368,30 +368,156 @@
       gap: 6px;
     }
 
-    .photo-wrap {
-      margin: 14px 0;
+    /* --- Карусель фото (до 5 штук) --- */
+    .carousel {
+      position: relative;
+      margin: 14px 0 6px;
       border-radius: 18px;
       overflow: hidden;
       background: var(--surface-soft);
+      touch-action: pan-y;
+      user-select: none;
+      -webkit-user-select: none;
     }
 
-    .photo-wrap img {
+    .carousel-track {
+      display: flex;
+      transition: transform 0.32s var(--ease);
+      will-change: transform;
+    }
+
+    .carousel-slide {
+      flex: 0 0 100%;
+      min-width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--surface-soft);
+    }
+
+    .carousel-slide img {
       display: block;
       width: 100%;
       max-height: 360px;
       object-fit: cover;
-      opacity: 0;
-      transition: opacity 0.35s var(--ease);
+      pointer-events: none;
     }
 
-    .photo-wrap img.loaded {
-      opacity: 1;
+    .carousel-counter {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      background: rgba(43, 35, 32, 0.56);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 500;
+      backdrop-filter: blur(4px);
+    }
+
+    .carousel-btn {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      border-radius: 50%;
+      border: none;
+      background: rgba(251, 247, 244, 0.88);
+      color: var(--ink);
+      font-size: 18px;
+      display: grid;
+      place-items: center;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .carousel-btn:hover {
+      background: #fff;
+      transform: translateY(-50%) scale(1.05);
+    }
+
+    .carousel-btn:active {
+      transform: translateY(-50%) scale(0.95);
+    }
+
+    .carousel-btn.prev { left: 10px; }
+    .carousel-btn.next { right: 10px; }
+
+    .carousel-dots {
+      position: absolute;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 6px;
+      padding: 5px 9px;
+      border-radius: var(--radius-pill);
+      background: rgba(43, 35, 32, 0.38);
+      backdrop-filter: blur(4px);
+    }
+
+    .carousel-dot {
+      width: 7px;
+      height: 7px;
+      padding: 0;
+      border: none;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.48);
+      transition: transform 0.2s var(--ease), background-color 0.2s var(--ease);
+    }
+
+    .carousel-dot.active {
+      background: #fff;
+      transform: scale(1.2);
     }
 
     .photo-status {
       font-size: 13px;
       color: var(--muted);
-      margin-top: 6px;
+      margin: 4px 0 8px;
+    }
+
+    .editor-thumbs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    .editor-thumb {
+      position: relative;
+      width: 62px;
+      height: 62px;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: var(--surface-soft);
+    }
+
+    .editor-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .editor-thumb-del {
+      position: absolute;
+      top: 3px;
+      right: 3px;
+      width: 20px;
+      height: 20px;
+      padding: 0;
+      border: none;
+      border-radius: 50%;
+      background: rgba(43, 35, 32, 0.72);
+      color: #fff;
+      font-size: 12px;
+      line-height: 1;
+      display: grid;
+      place-items: center;
     }
 
     .entry-text {
@@ -488,8 +614,8 @@
   <div class="app">
     <header class="header">
       <div>
-        <h1 class="title">Катена и Юша</h1>
-        <p class="subtitle"></p>
+        <h1 class="title">Наш год вместе</h1>
+        <p class="subtitle">Дневник моментов с облачной синхронизацией</p>
       </div>
       <div class="counters">
         <div class="pill"><span class="dot"></span><span id="together-counter">Вместе: …</span></div>
@@ -535,8 +661,12 @@
         </div>
       </div>
 
-      <div class="photo-wrap" id="day-photo-wrap" style="display:none;">
-        <img id="day-photo" alt="Фото дня" referrerpolicy="no-referrer" />
+      <div class="carousel" id="day-carousel" style="display:none;">
+        <div class="carousel-track" id="carousel-track"></div>
+        <div class="carousel-counter" id="carousel-counter"></div>
+        <button class="carousel-btn prev" id="carousel-prev" type="button" aria-label="Предыдущее фото">‹</button>
+        <button class="carousel-btn next" id="carousel-next" type="button" aria-label="Следующее фото">›</button>
+        <div class="carousel-dots" id="carousel-dots"></div>
       </div>
       <div class="photo-status" id="day-photo-status"></div>
 
@@ -546,9 +676,10 @@
       <div class="editor" id="day-editor">
         <textarea id="edit-text" placeholder="Напиши заметку за этот день…"></textarea>
         <div class="field-row">
-          <label>Фото: <input id="edit-photo" type="file" accept="image/*" /></label>
-          <button class="btn" id="btn-remove-photo" type="button">Удалить фото</button>
+          <label>Фото (до 5 шт.): <input id="edit-photo" type="file" accept="image/*" multiple /></label>
+          <span id="edit-photo-limit"></span>
         </div>
+        <div class="editor-thumbs" id="editor-thumbs"></div>
         <div class="field-row">
           <label>Аудио: <input id="edit-audio" type="file" accept="audio/*" /></label>
           <button class="btn" id="btn-remove-audio" type="button">Удалить аудио</button>
@@ -587,6 +718,7 @@
       const QUEUE_KEY = "pending_state_patches_v1";
       const MSK_OFFSET_MS = 3 * 60 * 60 * 1000;
       const START_KEY = "2026-01-02";
+      const MAX_PHOTOS = 5;
 
       const MONTHS_RU = [
         "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
@@ -639,6 +771,17 @@
         const p = parseKey(key);
         const d = new Date(Date.UTC(p.year, p.month, p.day + deltaDays));
         return toKey(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+      }
+
+      function getPhotosCount(rec) {
+        if (!rec) return 0;
+        if (typeof rec.photosCount === "number") return Math.max(0, Math.min(MAX_PHOTOS, rec.photosCount));
+        return rec.hasPhoto ? 1 : 0;
+      }
+
+      // Слот 0 использует старый mediaId (`${dayKey}:photo`), слоты 1..4 — `${dayKey}:photo:${slot}`
+      function getPhotoMediaId(dayKey, slot) {
+        return slot === 0 ? `${dayKey}:photo` : `${dayKey}:photo:${slot}`;
       }
 
       // --- IndexedDB для медиа ---
@@ -719,9 +862,12 @@
       let activeKey = null;
       let lockKey = null;
       let lockTimer = null;
-      let activePhotoUrl = null;
+      let activePhotoUrls = [];
       let activeAudioUrl = null;
       let isSyncing = false;
+      let carouselIndex = 0;
+      let carouselCount = 0;
+      let pendingPhotos = []; // { type: 'existing', slot, url, blob? } | { type: 'new', file, url }
 
       const elGrid = document.getElementById("calendar-grid");
       const elShell = document.getElementById("calendar-shell");
@@ -735,12 +881,18 @@
       const dayBackdrop = document.getElementById("day-backdrop");
       const dayModal = document.getElementById("day-modal");
       const lockBackdrop = document.getElementById("lock-backdrop");
+      const elCarousel = document.getElementById("day-carousel");
+      const elTrack = document.getElementById("carousel-track");
+      const elCounter = document.getElementById("carousel-counter");
+      const elDots = document.getElementById("carousel-dots");
+      const elPrevPhoto = document.getElementById("carousel-prev");
+      const elNextPhoto = document.getElementById("carousel-next");
 
       function cleanupMediaUrls() {
-        if (activePhotoUrl) {
-          const u = activePhotoUrl;
-          activePhotoUrl = null;
-          setTimeout(() => URL.revokeObjectURL(u), 4000);
+        if (activePhotoUrls.length) {
+          const urls = activePhotoUrls.slice();
+          activePhotoUrls = [];
+          setTimeout(() => urls.forEach((u) => { if (u.startsWith("blob:")) URL.revokeObjectURL(u); }), 4000);
         }
         if (activeAudioUrl) {
           const u = activeAudioUrl;
@@ -754,12 +906,11 @@
         return String(entries[dayKey]?.updatedAt || "v1");
       }
 
-      function getMediaCacheKey(dayKey, kind, override = "") {
-        return `${dayKey}:${kind}:${getVersion(dayKey, override)}`;
+      function getMediaCacheKey(mediaId, override = "", dayKey = "") {
+        return `${mediaId}:${getVersion(dayKey, override)}`;
       }
 
-      function getMediaUrl(dayKey, kind, override = "", extra = "") {
-        const mediaId = `${dayKey}:${kind}`;
+      function getMediaUrl(mediaId, dayKey, override = "", extra = "") {
         const ver = encodeURIComponent(getVersion(dayKey, override));
         return `${API_BASE}/api/media/${encodeURIComponent(mediaId)}?v=${ver}${extra ? `&${extra}` : ""}`;
       }
@@ -778,14 +929,15 @@
         return clean.startsWith("image/") ? clean : "";
       }
 
-      async function loadPhotoBlob(dayKey, version = "") {
-        const cacheKey = getMediaCacheKey(dayKey, "photo", version);
+      async function loadPhotoBlobBySlot(dayKey, slot, version = "") {
+        const mediaId = getPhotoMediaId(dayKey, slot);
+        const cacheKey = getMediaCacheKey(mediaId, version, dayKey);
         try {
           const cached = await idbGetMedia(cacheKey);
           if (cached && cached.size > 16) return cached;
         } catch {}
 
-        const res = await fetch(getMediaUrl(dayKey, "photo", version), {
+        const res = await fetch(getMediaUrl(mediaId, dayKey, version), {
           method: "GET",
           cache: "default",
           mode: "cors",
@@ -800,35 +952,117 @@
         return blob;
       }
 
-      async function renderModalPhoto(dayKey, version = "") {
+      function updateCarouselUI() {
+        elTrack.style.transform = `translateX(-${carouselIndex * 100}%)`;
+        const multi = carouselCount > 1;
+        elCounter.style.display = multi ? "block" : "none";
+        elCounter.textContent = `${carouselIndex + 1} / ${carouselCount}`;
+        elPrevPhoto.style.display = multi ? "grid" : "none";
+        elNextPhoto.style.display = multi ? "grid" : "none";
+        elDots.style.display = multi ? "flex" : "none";
+
+        Array.from(elDots.children).forEach((dot, idx) => {
+          dot.classList.toggle("active", idx === carouselIndex);
+        });
+      }
+
+      function setCarouselIndex(idx) {
+        if (!carouselCount) return;
+        carouselIndex = (idx + carouselCount) % carouselCount;
+        updateCarouselUI();
+      }
+
+      async function renderModalPhotos(dayKey, count, version = "") {
         cleanupMediaUrls();
-        const wrap = document.getElementById("day-photo-wrap");
-        const img = document.getElementById("day-photo");
         const status = document.getElementById("day-photo-status");
+        elTrack.innerHTML = "";
+        elDots.innerHTML = "";
+        pendingPhotos = [];
+        carouselIndex = 0;
+        carouselCount = 0;
 
-        img.classList.remove("loaded");
-        wrap.style.display = "none";
-        status.textContent = "Загрузка фото…";
+        if (!count) {
+          elCarousel.style.display = "none";
+          status.textContent = "";
+          renderEditorThumbs();
+          return;
+        }
 
-        try {
-          const blob = await loadPhotoBlob(dayKey, version);
-          activePhotoUrl = URL.createObjectURL(blob);
-          const ok = await new Promise((resolve) => {
-            const t = setTimeout(() => resolve(false), 4500);
-            img.onload = () => { clearTimeout(t); img.classList.add("loaded"); resolve(true); };
-            img.onerror = () => { clearTimeout(t); resolve(false); };
-            img.src = activePhotoUrl;
-          });
-          if (ok) {
-            wrap.style.display = "block";
-            status.textContent = "";
-            return;
+        elCarousel.style.display = "none";
+        status.textContent = count > 1 ? `Загрузка фото (${count})…` : "Загрузка фото…";
+
+        const loaded = [];
+        for (let slot = 0; slot < count; slot++) {
+          const mediaId = getPhotoMediaId(dayKey, slot);
+          try {
+            const blob = await loadPhotoBlobBySlot(dayKey, slot, version);
+            const url = URL.createObjectURL(blob);
+            activePhotoUrls.push(url);
+            loaded.push({ type: "existing", slot, url, blob });
+          } catch {
+            const directUrl = getMediaUrl(mediaId, dayKey, version, "direct=1");
+            loaded.push({ type: "existing", slot, url: directUrl, blob: null });
           }
-        } catch {}
+        }
 
-        img.onload = () => { wrap.style.display = "block"; img.classList.add("loaded"); status.textContent = ""; };
-        img.onerror = () => { wrap.style.display = "none"; status.textContent = "Не удалось загрузить фото."; };
-        img.src = getMediaUrl(dayKey, "photo", version, "direct=1");
+        if (activeKey !== dayKey) return;
+
+        pendingPhotos = loaded.slice();
+        carouselCount = loaded.length;
+
+        const slideFrag = document.createDocumentFragment();
+        const dotFrag = document.createDocumentFragment();
+
+        loaded.forEach((item, idx) => {
+          const slide = document.createElement("div");
+          slide.className = "carousel-slide";
+          const img = document.createElement("img");
+          img.alt = `Фото ${idx + 1}`;
+          img.referrerPolicy = "no-referrer";
+          img.src = item.url;
+          slide.appendChild(img);
+          slideFrag.appendChild(slide);
+
+          const dot = document.createElement("button");
+          dot.type = "button";
+          dot.className = "carousel-dot" + (idx === 0 ? " active" : "");
+          dot.setAttribute("aria-label", `Фото ${idx + 1}`);
+          dot.addEventListener("click", () => setCarouselIndex(idx));
+          dotFrag.appendChild(dot);
+        });
+
+        elTrack.appendChild(slideFrag);
+        elDots.appendChild(dotFrag);
+        elCarousel.style.display = "block";
+        status.textContent = "";
+        updateCarouselUI();
+        renderEditorThumbs();
+      }
+
+      function renderEditorThumbs() {
+        const container = document.getElementById("editor-thumbs");
+        const limitEl = document.getElementById("edit-photo-limit");
+        container.innerHTML = "";
+        limitEl.textContent = `${pendingPhotos.length} / ${MAX_PHOTOS}`;
+
+        pendingPhotos.forEach((item, idx) => {
+          const box = document.createElement("div");
+          box.className = "editor-thumb";
+          const img = document.createElement("img");
+          img.src = item.url;
+          img.alt = `Фото ${idx + 1}`;
+          const del = document.createElement("button");
+          del.type = "button";
+          del.className = "editor-thumb-del";
+          del.textContent = "×";
+          del.setAttribute("aria-label", "Удалить фото");
+          del.addEventListener("click", () => {
+            pendingPhotos.splice(idx, 1);
+            renderEditorThumbs();
+          });
+          box.append(img, del);
+          container.appendChild(box);
+        });
       }
 
       async function renderModalAudio(dayKey, version = "") {
@@ -840,8 +1074,9 @@
         const rec = entries[dayKey];
         if (!rec || !rec.hasAudio) return;
 
-        const cacheKey = getMediaCacheKey(dayKey, "audio", version);
-        const url = getMediaUrl(dayKey, "audio", version);
+        const mediaId = `${dayKey}:audio`;
+        const cacheKey = getMediaCacheKey(mediaId, version, dayKey);
+        const url = getMediaUrl(mediaId, dayKey, version);
 
         try {
           let blob = await idbGetMedia(cacheKey);
@@ -921,6 +1156,7 @@
             const locked = isLockedKey(key);
             const rec = entries[key];
             const isAnniv = isAnniversaryDay(key);
+            const pCount = getPhotosCount(rec);
 
             if (onlyFavs && !(rec && rec.fav)) {
               const placeholder = document.createElement("div");
@@ -929,7 +1165,7 @@
               continue;
             }
 
-            const hasAny = Boolean(rec && (rec.text || rec.hasPhoto || rec.hasAudio || rec.fav));
+            const hasAny = Boolean(rec && (rec.text || pCount > 0 || rec.hasAudio || rec.fav));
             const btn = document.createElement("button");
             btn.type = "button";
             btn.className =
@@ -953,7 +1189,7 @@
             } else if (rec) {
               const icons = [];
               if (rec.fav) icons.push("♥");
-              if (rec.hasPhoto) icons.push("•");
+              if (pCount > 0) icons.push(pCount > 1 ? `•${pCount}` : "•");
               if (rec.hasAudio) icons.push("—");
               meta.textContent = icons.join(" ");
             }
@@ -984,7 +1220,7 @@
       function openRandomDay() {
         const today = todayKeyMsk();
         const candidates = Object.entries(entries)
-          .filter(([k, e]) => k <= today && e && (e.text || e.hasPhoto || e.hasAudio || e.fav))
+          .filter(([k, e]) => k <= today && e && (e.text || getPhotosCount(e) > 0 || e.hasAudio || e.fav))
           .map(([k]) => k);
 
         if (!candidates.length) return;
@@ -1034,8 +1270,9 @@
         if (isLockedKey(key)) return openLockModal(key);
         activeKey = key;
         const p = parseKey(key);
-        const rec = entries[key] || { text: "", fav: false, hasPhoto: false, hasAudio: false, updatedAt: "v1" };
+        const rec = entries[key] || { text: "", fav: false, hasPhoto: false, photosCount: 0, hasAudio: false, updatedAt: "v1" };
         const version = getVersion(key, rec.updatedAt);
+        const pCount = getPhotosCount(rec);
 
         dayModal.scrollTop = 0;
         document.getElementById("day-title").textContent = `${p.day} ${MONTHS_GEN[p.month]} ${p.year} г.`;
@@ -1049,13 +1286,7 @@
         dayBackdrop.classList.add("open");
         dayBackdrop.setAttribute("aria-hidden", "false");
 
-        if (rec.hasPhoto) {
-          await renderModalPhoto(key, version);
-        } else {
-          cleanupMediaUrls();
-          document.getElementById("day-photo-wrap").style.display = "none";
-          document.getElementById("day-photo-status").textContent = "";
-        }
+        await renderModalPhotos(key, pCount, version);
         await renderModalAudio(key, version);
       }
 
@@ -1153,8 +1384,7 @@
         }
       }
 
-      async function uploadMedia(dayKey, kind, file, version) {
-        const mediaId = `${dayKey}:${kind}`;
+      async function uploadMediaById(mediaId, file, version, dayKey) {
         const res = await fetch(`${API_BASE}/api/media/${encodeURIComponent(mediaId)}`, {
           method: "PUT",
           headers: { "Content-Type": file.type || "application/octet-stream" },
@@ -1163,18 +1393,17 @@
           credentials: "omit"
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        await idbDeleteMediaByPrefix(`${dayKey}:${kind}:`).catch(() => {});
-        await idbPutMedia(getMediaCacheKey(dayKey, kind, version), file).catch(() => {});
+        await idbDeleteMediaByPrefix(`${mediaId}:`).catch(() => {});
+        await idbPutMedia(getMediaCacheKey(mediaId, version, dayKey), file).catch(() => {});
       }
 
-      async function deleteMedia(dayKey, kind) {
-        const mediaId = `${dayKey}:${kind}`;
+      async function deleteMediaById(mediaId) {
         await fetch(`${API_BASE}/api/media/${encodeURIComponent(mediaId)}`, {
           method: "DELETE",
           mode: "cors",
           credentials: "omit"
         }).catch(() => {});
-        await idbDeleteMediaByPrefix(`${dayKey}:${kind}:`).catch(() => {});
+        await idbDeleteMediaByPrefix(`${mediaId}:`).catch(() => {});
       }
 
       // --- Свайпы ---
@@ -1198,14 +1427,25 @@
 
       attachSwipe(elShell, 55, () => stepMonth(1), () => stepMonth(-1));
       attachSwipe(
+        elCarousel,
+        40,
+        () => setCarouselIndex(carouselIndex + 1),
+        () => setCarouselIndex(carouselIndex - 1)
+      );
+      attachSwipe(
         dayModal,
         65,
         () => { if (activeKey) openDayModal(shiftKey(activeKey, 1)); },
         () => { if (activeKey) openDayModal(shiftKey(activeKey, -1)); },
-        () => document.getElementById("day-editor").classList.contains("open")
+        (e) =>
+          document.getElementById("day-editor").classList.contains("open") ||
+          elCarousel.contains(e.target)
       );
 
       // --- События ---
+      elPrevPhoto.addEventListener("click", () => setCarouselIndex(carouselIndex - 1));
+      elNextPhoto.addEventListener("click", () => setCarouselIndex(carouselIndex + 1));
+
       document.getElementById("btn-start").addEventListener("click", () => {
         const s = parseKey(START_KEY);
         viewYear = s.year;
@@ -1234,52 +1474,68 @@
       document.getElementById("toggle-edit").addEventListener("click", () => document.getElementById("day-editor").classList.toggle("open"));
       document.getElementById("cancel-edit").addEventListener("click", () => document.getElementById("day-editor").classList.remove("open"));
 
+      document.getElementById("edit-photo").addEventListener("change", (e) => {
+        const files = Array.from(e.target.files || []);
+        const available = MAX_PHOTOS - pendingPhotos.length;
+        files.slice(0, Math.max(0, available)).forEach((file) => {
+          const url = URL.createObjectURL(file);
+          activePhotoUrls.push(url);
+          pendingPhotos.push({ type: "new", file, url });
+        });
+        e.target.value = "";
+        renderEditorThumbs();
+      });
+
       document.getElementById("toggle-fav").addEventListener("click", async () => {
         if (!activeKey) return;
-        const prev = entries[activeKey] || { text: "", fav: false, hasPhoto: false, hasAudio: false };
+        const prev = entries[activeKey] || { text: "", fav: false, hasPhoto: false, photosCount: 0, hasAudio: false };
         const next = { ...prev, fav: !prev.fav, updatedAt: new Date().toISOString() };
         await saveStatePatch(activeKey, next);
         document.getElementById("toggle-fav").textContent = next.fav ? "♥ В избранном" : "☆ В избранное";
       });
 
-      document.getElementById("btn-remove-photo").addEventListener("click", async () => {
-        if (!activeKey) return;
-        await deleteMedia(activeKey, "photo");
-        const prev = entries[activeKey] || { text: "", fav: false, hasPhoto: false, hasAudio: false };
-        await saveStatePatch(activeKey, { ...prev, hasPhoto: false, updatedAt: new Date().toISOString() });
-        await openDayModal(activeKey);
-      });
-
       document.getElementById("btn-remove-audio").addEventListener("click", async () => {
         if (!activeKey) return;
-        await deleteMedia(activeKey, "audio");
-        const prev = entries[activeKey] || { text: "", fav: false, hasPhoto: false, hasAudio: false };
+        await deleteMediaById(`${activeKey}:audio`);
+        const prev = entries[activeKey] || { text: "", fav: false, hasPhoto: false, photosCount: 0, hasAudio: false };
         await saveStatePatch(activeKey, { ...prev, hasAudio: false, updatedAt: new Date().toISOString() });
         await openDayModal(activeKey);
       });
 
       document.getElementById("save-entry").addEventListener("click", async () => {
         if (!activeKey) return;
-        const prev = entries[activeKey] || { text: "", fav: false, hasPhoto: false, hasAudio: false };
-        let hasPhoto = Boolean(prev.hasPhoto);
+        const prev = entries[activeKey] || { text: "", fav: false, hasPhoto: false, photosCount: 0, hasAudio: false };
+        const prevCount = getPhotosCount(prev);
         let hasAudio = Boolean(prev.hasAudio);
         const nextVersion = new Date().toISOString();
 
-        const photoFile = document.getElementById("edit-photo").files[0];
-        if (photoFile) {
-          await uploadMedia(activeKey, "photo", photoFile, nextVersion);
-          hasPhoto = true;
+        // Перезаписываем слоты 0..N-1 по порядку (сохраняя существующие, если не менялись)
+        const finalCount = Math.min(MAX_PHOTOS, pendingPhotos.length);
+        for (let slot = 0; slot < finalCount; slot++) {
+          const item = pendingPhotos[slot];
+          const mediaId = getPhotoMediaId(activeKey, slot);
+          if (item.type === "new") {
+            await uploadMediaById(mediaId, item.file, nextVersion, activeKey);
+          } else if (item.slot !== slot) {
+            const blob = item.blob || await loadPhotoBlobBySlot(activeKey, item.slot, prev.updatedAt);
+            await uploadMediaById(mediaId, blob, nextVersion, activeKey);
+          }
         }
+        for (let slot = finalCount; slot < prevCount; slot++) {
+          await deleteMediaById(getPhotoMediaId(activeKey, slot));
+        }
+
         const audioFile = document.getElementById("edit-audio").files[0];
         if (audioFile) {
-          await uploadMedia(activeKey, "audio", audioFile, nextVersion);
+          await uploadMediaById(`${activeKey}:audio`, audioFile, nextVersion, activeKey);
           hasAudio = true;
         }
 
         const next = {
           text: document.getElementById("edit-text").value.trim(),
           fav: Boolean(prev.fav),
-          hasPhoto,
+          hasPhoto: finalCount > 0,
+          photosCount: finalCount,
           hasAudio,
           updatedAt: nextVersion
         };
